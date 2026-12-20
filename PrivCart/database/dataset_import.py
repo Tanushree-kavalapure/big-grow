@@ -304,7 +304,7 @@ class _Importer:
         n = linked = 0
         with open(path, encoding="utf-8") as fh:
             for n, raw in enumerate(fh, 1):
-                raw = raw.rstrip("\n")
+                raw = raw.rstrip("\r\n")
                 m = line_re.match(raw)
                 if not m:
                     fields, logged_at, level, event = {}, None, None, None
@@ -344,7 +344,7 @@ class _Importer:
         n = linked = 0
         with open(path, encoding="utf-8") as fh:
             for n, raw in enumerate(fh, 1):
-                raw = raw.rstrip("\n")
+                raw = raw.rstrip("\r\n")
                 m = line_re.match(raw)
                 fields, logged_at, external = {}, None, None
                 if m:
