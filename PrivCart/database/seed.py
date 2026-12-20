@@ -184,6 +184,8 @@ def seed_demo_data(conn, terms_version="2026.1"):
             )
             address_ids.setdefault(email, []).append(cur.lastrowid)
 
+    from database.reference_data import ensure_product_images
+    ensure_product_images(conn)
     _seed_order_history(cur, user_ids, business_ids, partner_ids, address_ids, product_rows)
     _seed_consent_choices(conn, user_ids)
     conn.commit()

@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS products (
     unit            TEXT    NOT NULL DEFAULT '1 pc',
     price_cents     INTEGER NOT NULL CHECK (price_cents >= 0),
     is_available    INTEGER NOT NULL DEFAULT 1,
+    image_url       TEXT,                             -- product picture (bundled illustration or NULL)
     created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at      TEXT    NOT NULL DEFAULT (datetime('now')),
     UNIQUE (business_id, sku)
