@@ -450,6 +450,9 @@ CREATE TABLE IF NOT EXISTS data_access_records (
     entity_id       TEXT,
     authorized      INTEGER NOT NULL DEFAULT 1,
     reason          TEXT,
+    fields          TEXT,                             -- JSON list of field names actually returned/attempted
+    is_simulated    INTEGER NOT NULL DEFAULT 0,       -- 1 = breach-simulation telemetry, never a real access
+    simulation_id   INTEGER,
     created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_access_subject ON data_access_records(subject_user_id, created_at);
@@ -715,3 +718,144 @@ CREATE TABLE IF NOT EXISTS erasure_suppressions (
     request_id      INTEGER REFERENCES erasure_requests(id),
     created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ===========================================================================
+-- Phase 9: Breach Detection Engine
+-- ===========================================================================
+
+-- Every API / dashboard request (no bodies, no query strings). Feeds the
+-- rate, out-of-role and repeated-failure detectors.
+CREATE TABLE IF NOT EXISTS security_request_log (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    role            TEXT,
+    ip_address      TEXT,
+    method          TEXT    NOT NULL,
+    path            TEXT    NOT NULL,
+    endpoint        TEXT,
+    status          INTEGER NOT NULL,
+    records_returned INTEGER,
+    is_simulated    INTEGER NOT NULL DEFAULT 0,
+    simulation_id   INTEGER,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_reqlog_user ON security_request_log(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_reqlog_ip ON security_request_log(ip_address, created_at);
+CREATE INDEX IF NOT EXISTS idx_reqlog_time ON security_request_log(created_at);
+
+CREATE TABLE IF NOT EXISTS breach_simulations (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    simulation_ref  TEXT    NOT NULL UNIQUE,          -- SIM-YYMMDD-XXXXXX
+    scenario        TEXT    NOT NULL,
+    status          TEXT    NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'completed', 'failed')),
+    parameters      TEXT,                             -- JSON
+    started_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    started_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    ended_at        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS security_incidents (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    incident_ref    TEXT    NOT NULL UNIQUE,          -- INC-YYMMDD-XXXXXX
+    title           TEXT    NOT NULL,
+    severity        TEXT    NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+    status          TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'contained', 'resolved')),
+    is_simulated    INTEGER NOT NULL DEFAULT 0,
+    simulation_id   INTEGER REFERENCES breach_simulations(id),
+    summary         TEXT,
+    opened_at       TEXT    NOT NULL DEFAULT (datetime('now')),
+    contained_at    TEXT,
+    resolved_at     TEXT,
+    created_by      INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS security_alerts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_ref       TEXT    NOT NULL UNIQUE,          -- SA-YYMMDD-XXXXXX
+    rule            TEXT    NOT NULL,
+    fingerprint     TEXT    NOT NULL,                 -- rule + source, used to group repeats
+    severity        TEXT    NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+    status          TEXT    NOT NULL DEFAULT 'open'
+                        CHECK (status IN ('open', 'acknowledged', 'contained', 'resolved', 'false_positive')),
+    outcome         TEXT    NOT NULL DEFAULT 'attempted' CHECK (outcome IN ('exposed', 'blocked', 'attempted', 'mixed')),
+    source_type     TEXT    NOT NULL,                 -- user | ip | legacy_staff
+    source_ref      TEXT    NOT NULL,                 -- user public_id, IP, or staff id
+    actor_user_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_role      TEXT,
+    summary         TEXT    NOT NULL,
+    details         TEXT,                             -- JSON: counts, resources, thresholds (no personal values)
+    event_count     INTEGER NOT NULL DEFAULT 0,
+    first_seen      TEXT    NOT NULL,
+    last_seen       TEXT    NOT NULL,
+    incident_id     INTEGER REFERENCES security_incidents(id),
+    is_simulated    INTEGER NOT NULL DEFAULT 0,
+    simulation_id   INTEGER REFERENCES breach_simulations(id),
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_fp ON security_alerts(fingerprint, status);
+
+-- Exactly which events an alert is based on.
+CREATE TABLE IF NOT EXISTS alert_evidence (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id        INTEGER NOT NULL REFERENCES security_alerts(id),
+    source          TEXT    NOT NULL CHECK (source IN ('access', 'request', 'audit')),
+    source_id       INTEGER NOT NULL,
+    UNIQUE (alert_id, source, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS containment_actions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    action_ref      TEXT    NOT NULL UNIQUE,
+    incident_id     INTEGER REFERENCES security_incidents(id),
+    alert_id        INTEGER REFERENCES security_alerts(id),
+    action          TEXT    NOT NULL CHECK (action IN ('block_user', 'block_ip', 'revoke_sessions', 'rate_limit',
+                        'mark_contained', 'mark_resolved', 'lift_block')),
+    target_type     TEXT,
+    target_ref      TEXT,
+    automatic       INTEGER NOT NULL DEFAULT 0,
+    note            TEXT,
+    created_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Active blocks enforced on every request.
+CREATE TABLE IF NOT EXISTS security_blocks (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind            TEXT    NOT NULL CHECK (kind IN ('user', 'ip')),
+    target          TEXT    NOT NULL,                 -- user id or IP address
+    reason          TEXT    NOT NULL,
+    action_id       INTEGER REFERENCES containment_actions(id),
+    is_simulated    INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    expires_at      TEXT,                             -- NULL = until lifted
+    lifted_at       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_blocks_target ON security_blocks(kind, target);
+
+CREATE TABLE IF NOT EXISTS session_revocations (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    revoked_at      TEXT    NOT NULL,
+    action_id       INTEGER REFERENCES containment_actions(id)
+);
+CREATE INDEX IF NOT EXISTS idx_revocations_user ON session_revocations(user_id);
+
+-- Tamper-evident security audit trail (SHA-256 chain, append-only).
+CREATE TABLE IF NOT EXISTS security_audit_log (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id        TEXT    NOT NULL UNIQUE,
+    event_type      TEXT    NOT NULL,
+    entity_type     TEXT    NOT NULL,
+    entity_ref      TEXT    NOT NULL,
+    actor_user_id   INTEGER,
+    actor_role      TEXT,
+    details         TEXT,
+    is_simulated    INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT    NOT NULL,
+    prev_hash       TEXT    NOT NULL,
+    hash            TEXT    NOT NULL UNIQUE
+);
+CREATE TRIGGER IF NOT EXISTS trg_security_audit_no_update BEFORE UPDATE ON security_audit_log
+BEGIN SELECT RAISE(ABORT, 'security_audit_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_security_audit_no_delete BEFORE DELETE ON security_audit_log
+BEGIN SELECT RAISE(ABORT, 'security_audit_log is append-only'); END;

@@ -69,7 +69,10 @@ def _migrate(conn):
             conn.execute("ALTER TABLE customer_profiles ADD COLUMN date_of_birth TEXT")
     for table, column, ddl in (("erasure_requests", "access_token_hash", "TEXT"),
                                ("erasure_requests", "attempts", "INTEGER NOT NULL DEFAULT 0"),
-                               ("external_identities", "erased_at", "TEXT")):
+                               ("external_identities", "erased_at", "TEXT"),
+                               ("data_access_records", "fields", "TEXT"),
+                               ("data_access_records", "is_simulated", "INTEGER NOT NULL DEFAULT 0"),
+                               ("data_access_records", "simulation_id", "INTEGER")):
         if table in tables and column not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
     if "erasure_requests" in tables:

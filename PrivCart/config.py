@@ -74,6 +74,10 @@ class Config:
     ERASURE_FAULT_INJECTION = set()      # location codes to fail on purpose (tests / drills)
     ERASURE_PROCESSOR_FAILURES = set()   # simulated processors that report failure
 
+    # Breach detection (Phase 9)
+    BREACH_DETECTION_ENABLED = True
+    BREACH_RULES = {}                    # overrides for modules.breach.rules() defaults
+
 
 class DevelopmentConfig(Config):
     DEBUG = True
@@ -85,6 +89,7 @@ class TestingConfig(Config):
     AUTO_SEED_DEMO = True
     AUTO_IMPORT_DATASET = False  # tests import explicitly
     BACKGROUND_JOBS = False      # tests drive the engine directly
+    BREACH_RULES = {"rate_limit_per_minute": 5000}  # tests opt in to lower thresholds
     PROCESSOR_ACK_DELAY_SECONDS = 0
 
 

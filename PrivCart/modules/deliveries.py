@@ -104,7 +104,9 @@ def _view(row, include_items=False):
     d["live_tracking"] = row["status"] in ACTIVE_DELIVERY_STATUSES and tracking.tracking_enabled(row["customer_id"])
     if not d["customer"]["masked"]:
         record_access(row["customer_id"], "delivery_dashboard", "deliveries", ["name", "phone", "address"],
-                      purpose_code="grocery_delivery", entity_type="order", entity_id=row["order_number"])
+                      purpose_code="grocery_delivery", entity_type="order", entity_id=row["order_number"],
+                      fields=["delivery_name", "delivery_phone", "delivery_line1", "delivery_line2", "delivery_city",
+                              "delivery_postal"])
     if include_items:
         d["items"] = order_items(row["order_id"])
     return d

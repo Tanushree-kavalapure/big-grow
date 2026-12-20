@@ -34,6 +34,8 @@ def create_app(config_name=None, overrides=None):
     init_realtime(app)
 
     app.before_request(load_current_user)
+    from modules import breach
+    breach.register(app)  # after the user is loaded: blocks, revocations, rate limits, telemetry
 
     from dashboards.admin.routes import bp as admin_bp
     from dashboards.business.routes import bp as business_bp
@@ -42,11 +44,12 @@ def create_app(config_name=None, overrides=None):
     from dashboards.delivery.routes import bp as delivery_bp
 
     from dashboards.admin.erasure_routes import bp as admin_erasure_bp
+    from dashboards.admin.security_routes import bp as admin_security_bp
     from dashboards.admin.privacy_routes import bp as admin_privacy_bp
     from dashboards.customer.erasure_public import bp as erasure_public_bp
 
     for bp in (auth_bp, customer_bp, privacy_bp, business_bp, delivery_bp, admin_bp, admin_privacy_bp,
-               admin_erasure_bp, erasure_public_bp):
+               admin_erasure_bp, erasure_public_bp, admin_security_bp):
         app.register_blueprint(bp)
 
     _register_errors(app)

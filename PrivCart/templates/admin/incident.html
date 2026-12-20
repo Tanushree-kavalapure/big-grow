@@ -1,0 +1,107 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Incident {{ inc.incident_ref }}{% endblock %}
+{% block heading %}<span class="mono">{{ inc.incident_ref }}</span>{% endblock %}
+{% block content %}
+{% set s = br.summary %}
+<nav class="crumbs"><a href="{{ url_for('admin_security.overview') }}#incidents">Incidents</a> / {{ inc.incident_ref }}</nav>
+{% if inc.is_simulated %}<div class="alert alert-warn"><span class="strong">SIMULATION {{ inc.simulation.simulation_ref if inc.simulation }}</span> — {{ inc.simulation.scenario.replace('_', ' ') if inc.simulation }}. Computed from tagged simulation telemetry against real records; nothing was actually exposed. Reports are stamped “do not send”.</div><div class="spacer"></div>{% endif %}
+<div class="page-head"><div><h1>{{ inc.title }}</h1><p><span class="badge sev-{{ inc.severity }}">{{ inc.severity }}</span> · status <span class="strong">{{ inc.status }}</span> · opened {{ inc.opened_at|dt }}{% if inc.contained_at %} · contained {{ inc.contained_at|dt }}{% endif %}</p></div>
+  <div class="row wrap">
+    {% if inc.status == 'open' %}
+    <button class="btn btn-sm btn-danger" data-api data-url="/api/admin/security/incidents/{{ inc.incident_ref }}/contain" data-body='{"action": "block_user", "minutes": 60}' data-confirm="Block the source accounts for 60 minutes and end their sessions?" data-success="reload">Block accounts</button>
+    <button class="btn btn-sm btn-danger" data-api data-url="/api/admin/security/incidents/{{ inc.incident_ref }}/contain" data-body='{"action": "block_ip", "minutes": 60}' data-confirm="Block the source IP addresses for 60 minutes?" data-success="reload">Block IPs</button>
+    <button class="btn btn-sm" data-api data-url="/api/admin/security/incidents/{{ inc.incident_ref }}/contain" data-body='{"action": "revoke_sessions"}' data-success="reload">Revoke sessions</button>
+    <button class="btn btn-sm btn-primary" data-api data-url="/api/admin/security/incidents/{{ inc.incident_ref }}/contain" data-body='{"action": "mark_contained"}' data-success="reload">Mark contained</button>
+    {% elif inc.status == 'contained' %}
+    <button class="btn btn-sm btn-primary" data-api data-url="/api/admin/security/incidents/{{ inc.incident_ref }}/contain" data-body='{"action": "mark_resolved"}' data-success="reload">Resolve</button>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-4">
+  <div class="card kpi"><div class="kpi-label">Customers affected</div><div class="kpi-value {{ 'text-bad' if s.affected_customers }}">{{ s.affected_customers }}</div><div class="kpi-sub">{{ s.attempted_customers }} targeted but protected</div></div>
+  <div class="card kpi"><div class="kpi-label">Exposed vs blocked</div><div class="kpi-value">{{ s.exposed_records }} <span class="muted small">/ {{ s.blocked_attempts }}</span></div><div class="kpi-sub">access events exposed / attempts blocked</div></div>
+  <div class="card kpi"><div class="kpi-label">Storage locations</div><div class="kpi-value">{{ br.locations|length }}</div><div class="kpi-sub">{{ s.connected_not_accessed|length }} connected (not accessed) · {{ s.unaffected }} unaffected</div></div>
+  <div class="card kpi"><div class="kpi-label">Containment</div><div class="kpi-value small-kpi">{{ s.containment_status|capitalize }}</div><div class="kpi-sub">{{ br.actions|length }} action(s)</div></div>
+</div>
+<div class="spacer"></div>
+
+<div class="grid grid-2">
+  <section class="card card-pad stack-sm">
+    <h2>Exposed data</h2>
+    <p class="small"><span class="strong">Categories:</span> {{ s.exposed_categories|join(', ') or 'none' }}</p>
+    <p class="small"><span class="strong">Fields:</span> <span class="mono xsmall">{{ s.exposed_fields|join(', ') or 'none' }}</span></p>
+    <p class="small muted">Only field names are shown. Values are never displayed here.</p>
+  </section>
+  <section class="card card-pad stack-sm">
+    <h2>Blocked attempts</h2>
+    <p class="small"><span class="strong">Categories:</span> {{ s.blocked_categories|join(', ') or 'none' }}</p>
+    <p class="small"><span class="strong">Fields:</span> <span class="mono xsmall">{{ s.blocked_fields|join(', ') or 'none' }}</span></p>
+    <p class="small"><span class="strong">Sources:</span> <span class="mono xsmall">{{ s.sources|join(', ') }}</span></p>
+  </section>
+</div>
+<div class="spacer"></div>
+
+<script type="application/json" id="br-graph">{{ graph|tojson }}</script>
+<section class="card">
+  <div class="card-head"><h2>Blast radius</h2><div class="legend small"><span><span class="badge fp-exposed">Exposed</span></span><span><span class="badge fp-blocked">Blocked</span></span><span><span class="badge fp-connected">Connected (not accessed)</span></span><span><span class="badge fp-unaffected">Unaffected</span></span></div></div>
+  <div class="card-body"><div class="lineage-wrap">
+    <div class="lineage-graph" data-lineage data-source="br-graph" data-detail="br-detail" data-empty="No evidence linked to this incident."></div>
+    <aside class="lineage-detail" id="br-detail"><p class="small muted">Select a node or connection.</p></aside>
+  </div></div>
+</section>
+<div class="spacer"></div>
+
+<div class="split">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Affected storage locations</h2></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <thead><tr><th>Location</th><th>Categories</th><th class="right">Customers</th><th class="right">Exposed</th><th class="right">Blocked</th></tr></thead>
+        <tbody>{% for l in br.locations %}<tr><td class="strong">{{ l.name }}</td><td>{{ l.categories|join(', ') }}</td><td class="num">{{ l.customers }}</td><td class="num">{{ l.exposed }}</td><td class="num">{{ l.blocked }}</td></tr>
+        {% else %}<tr><td colspan="5"><div class="empty small">No storage locations were accessed.</div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    {% if br.endpoints %}
+    <section class="card">
+      <div class="card-head"><h2>APIs and dashboards hit</h2></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <thead><tr><th>Request</th><th class="right">Count</th><th class="right">Records returned</th><th>Statuses</th></tr></thead>
+        <tbody>{% for e in br.endpoints %}<tr><td class="mono xsmall">{{ e.method }} {{ e.path }}</td><td class="num">{{ e.requests }}</td><td class="num">{{ e.records_returned }}</td><td class="xsmall">{% for k, v in e.statuses.items() %}{{ k }}×{{ v }} {% endfor %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    {% endif %}
+    <section class="card">
+      <div class="card-head"><h2>Affected customers</h2><span class="small muted">Internal references only</span></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <thead><tr><th>Customer</th><th>Outcome</th><th>Exposed</th><th>Blocked</th><th class="right">Events</th></tr></thead>
+        <tbody>{% for c in br.customers[:200] %}<tr><td class="mono">{{ c.customer_ref }}</td><td><span class="badge fp-{{ c.outcome }}">{{ c.outcome }}</span></td><td>{{ c.exposed_categories|join(', ') or '—' }}</td><td>{{ c.blocked_categories|join(', ') or '—' }}</td><td class="num">{{ c.events }}</td></tr>
+        {% else %}<tr><td colspan="5"><div class="empty small">No customers involved.</div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Unaffected systems</h2><span class="small muted">{{ br.unaffected|length }}</span></div>
+      <div class="card-body small">{% for u in br.unaffected %}<span class="badge fp-unaffected plain">{{ u.name }}</span> {% endfor %}</div>
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="card card-pad stack-sm">
+      <h2>Reports</h2>
+      <p class="xsmall muted">Drafts for review. {% if inc.is_simulated %}Stamped as simulation.{% endif %}</p>
+      <div class="stack-sm small">
+        <div class="row-between"><span class="strong">Regulator report</span><span>{% for f in ('pdf', 'md', 'json') %}<a class="btn btn-sm btn-ghost" href="{{ url_for('admin_security.download_report', ref=inc.incident_ref, kind='regulator', fmt=f) }}">{{ f|upper }}</a>{% endfor %}</span></div>
+        <div class="row-between"><span class="strong">Customer notices</span><span>{% for f in ('pdf', 'md', 'json') %}<a class="btn btn-sm btn-ghost" href="{{ url_for('admin_security.download_report', ref=inc.incident_ref, kind='customer-notifications', fmt=f) }}">{{ f|upper }}</a>{% endfor %}</span></div>
+      </div>
+    </section>
+    <section class="card card-pad stack-sm">
+      <h2>Timeline</h2>
+      {% for e in br.timeline %}<div class="small"><span class="muted nowrap">{{ e.at|dt }}</span> · <span class="badge tl-{{ e.kind }} plain">{{ e.kind }}</span><br>{{ e.text }}</div>{% endfor %}
+    </section>
+    <section class="card card-pad stack-sm">
+      <h2>Alerts</h2>
+      {% for a in br.alerts %}<div class="small"><a class="mono" href="{{ url_for('admin_security.alert_page', ref=a.alert_ref) }}">{{ a.alert_ref }}</a> <span class="badge sev-{{ a.severity }}">{{ a.severity }}</span><br><span class="muted">{{ a.rule_label }} · {{ a.summary }}</span></div>{% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/lineage.js') }}"></script>{% endblock %}

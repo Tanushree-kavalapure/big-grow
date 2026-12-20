@@ -106,14 +106,16 @@ def test_admin_dashboard(admin, customer, app):
     for url in ("/admin/", "/admin/users", "/admin/users?role=customer&q=priya", "/admin/businesses",
                 "/admin/partners", "/admin/catalog", "/admin/catalog?status=placed", "/admin/activity",
                 "/admin/activity?action=auth.", "/admin/consent", "/admin/footprint",
-                "/admin/erasure", "/admin/modules/breach-detection",
-                "/admin/modules/blast-radius", "/admin/modules/security-audit-logs"):
+                "/admin/erasure", "/admin/retention", "/admin/security", "/admin/blast-radius", "/admin/audit"):
         assert admin.get(url).status_code == 200, url
     assert admin.get("/admin/modules/not-a-module").status_code == 404
     # The two modules delivered in Phase 5/6 now redirect from their placeholder URLs.
     assert admin.get("/admin/modules/consent-monitoring").headers["Location"].endswith("/admin/consent")
     assert admin.get("/admin/modules/data-footprint").headers["Location"].endswith("/admin/footprint")
     assert admin.get("/admin/modules/automated-erasure").headers["Location"].endswith("/admin/erasure")
+    assert admin.get("/admin/modules/breach-detection").headers["Location"].endswith("/admin/security")
+    assert admin.get("/admin/modules/blast-radius").headers["Location"].endswith("/admin/blast-radius")
+    assert admin.get("/admin/modules/security-audit-logs").headers["Location"].endswith("/admin/audit")
 
 
 def test_error_pages_and_security_headers(customer):

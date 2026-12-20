@@ -3,6 +3,8 @@
 The privacy and security sections are navigation placeholders; their
 engines arrive in later branches.
 """
+import json
+
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
 from database.db import get_db, query_all, query_one, rows_to_dicts
@@ -127,8 +129,62 @@ def list_orders(status=None, limit=100):
 
 @bp.route("/admin/")
 def overview():
-    return render_template("admin/overview.html", stats=platform_stats(), events=recent_events(12),
-                           orders=list_orders(limit=8))
+    from modules.admin_dashboard import dashboard
+    return render_template("admin/overview.html", d=dashboard(), stats=platform_stats(), events=recent_events(10),
+                           orders=list_orders(limit=6))
+
+
+@bp.route("/admin/blast-radius")
+def blast_radius_page():
+    from modules.admin_dashboard import blast_overview
+    view = request.args.get("view", "real")
+    rows = blast_overview(limit=50)
+    if view != "all":
+        rows = [r for r in rows if bool(r["is_simulated"]) == (view == "simulated")]
+    return render_template("admin/blast_radius.html", rows=rows, view=view)
+
+
+def _audit_args():
+    a = request.args
+    sources = [s for s in a.getlist("source") if s] or None
+    sim = a.get("simulated")
+    return dict(sources=sources, q=(a.get("q") or "").strip() or None, actor_role=a.get("role") or None,
+                outcome=a.get("outcome") or None, date_from=a.get("from") or None, date_to=a.get("to") or None,
+                simulated=None if sim in (None, "", "all") else sim == "1")
+
+
+@bp.route("/admin/audit")
+def audit_page():
+    from modules.admin_dashboard import audit_overview
+    from modules.audit import search_audit
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except ValueError:
+        page = 1
+    result = search_audit(**_audit_args(), limit=50, offset=(page - 1) * 50)
+    return render_template("admin/audit.html", result=result, page=page, chains=audit_overview(),
+                           args=request.args, selected=request.args.getlist("source"))
+
+
+@bp.route("/admin/audit/export.csv")
+def audit_export():
+    import csv
+    import io
+    from flask import Response
+    from modules.audit import search_audit
+    result = search_audit(**_audit_args(), limit=5000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["source", "id", "time_utc", "event", "entity_type", "entity_ref", "outcome", "actor_role", "actor",
+                "simulated", "hash", "details"])
+    for r in result["rows"]:
+        w.writerow([r["source"], r["id"], r["created_at"], r["event"], r["entity_type"], r["entity_ref"], r["outcome"],
+                    r["actor_role"], r["actor"], r["is_simulated"], r["hash"] or "", json.dumps(r["details"])])
+    log_event("admin.audit_exported", "audit", None, {"rows": len(result["rows"])})
+    resp = Response(buf.getvalue(), mimetype="text/csv")
+    resp.headers["Content-Disposition"] = 'attachment; filename="privcart-audit.csv"'
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.route("/admin/users")
@@ -163,7 +219,8 @@ def activity_page():
 
 
 LIVE_MODULES = {"consent-monitoring": "admin_privacy.consent_page", "data-footprint": "admin_privacy.footprint_page",
-                "automated-erasure": "admin_erasure.overview"}
+                "automated-erasure": "admin_erasure.overview", "breach-detection": "admin_security.overview",
+                "blast-radius": "admin.blast_radius_page", "security-audit-logs": "admin.audit_page"}
 
 
 @bp.route("/admin/modules/<slug>")
@@ -186,6 +243,34 @@ def planned_module(slug):
 @permission_required("admin:dashboard")
 def api_stats():
     return ok(platform_stats())
+
+
+@bp.route("/api/admin/dashboard")
+@permission_required("admin:dashboard")
+def api_dashboard():
+    from modules.admin_dashboard import dashboard
+    d = dashboard()
+    d["retention"].pop("policy_rows", None)
+    return ok(d)
+
+
+@bp.route("/api/admin/blast-radius")
+@permission_required("admin:security:read")
+def api_blast_overview():
+    from modules.admin_dashboard import blast_overview
+    return ok(blast_overview(limit=50))
+
+
+@bp.route("/api/admin/audit")
+@permission_required("admin:activity:read")
+def api_audit():
+    from modules.audit import search_audit
+    try:
+        limit = min(500, int(request.args.get("limit", 100)))
+        offset = max(0, int(request.args.get("offset", 0)))
+    except ValueError:
+        limit, offset = 100, 0
+    return ok(search_audit(**_audit_args(), limit=limit, offset=offset))
 
 
 @bp.route("/api/admin/users")

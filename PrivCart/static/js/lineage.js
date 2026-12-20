@@ -17,6 +17,7 @@
   const STATUS_LABEL = {
     stored: "Stored", active_processing: "Active Processing", restricted: "Restricted",
     pending_erasure: "Pending Erasure", erased: "Erased", unauthorised_access: "Unauthorised Access",
+    exposed: "Exposed", blocked: "Blocked", connected: "Connected (not accessed)", unaffected: "Unaffected",
   };
   const TIER_TITLES = ["Customer", "Primary storage", "Dashboards & processing", "Connected services"];
 
@@ -42,7 +43,7 @@
     const detail = document.getElementById(root.dataset.detail);
     root.innerHTML = "";
     if (!graph.nodes.length || graph.nodes.length === 1) {
-      root.appendChild(h("div", "empty small", "No data locations match these filters."));
+      root.appendChild(h("div", "empty small", root.dataset.empty || "No data locations match these filters."));
       return;
     }
 
@@ -62,11 +63,11 @@
     });
 
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "lineage-svg", role: "img",
-      "aria-label": `Data lineage for ${fp.customer.customer_ref}` }, root);
+      "aria-label": `Graph for ${fp.customer.customer_ref}` }, root);
     tiers.forEach((col, t) => {
       if (!col.length) return;
       const tt = el("text", { x: xs[t], y: 18, class: "lg-tier" }, svg);
-      tt.textContent = TIER_TITLES[t];
+      tt.textContent = (fp.tier_titles || TIER_TITLES)[t];
     });
 
     // --- merged edges -----------------------------------------------------

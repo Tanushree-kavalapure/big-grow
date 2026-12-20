@@ -1,0 +1,42 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Alert {{ alert.alert_ref }}{% endblock %}
+{% block heading %}<span class="mono">{{ alert.alert_ref }}</span>{% endblock %}
+{% block top_actions %}
+{% if alert.status in ('open', 'acknowledged') %}
+  {% if alert.status == 'open' %}<button class="btn btn-sm" data-api data-url="/api/admin/security/alerts/{{ alert.alert_ref }}/status" data-body='{"status": "acknowledged"}' data-success="reload">Acknowledge</button>{% endif %}
+  {% if not alert.incident_ref %}<button class="btn btn-sm btn-primary" data-api data-url="/api/admin/security/alerts/{{ alert.alert_ref }}/escalate" data-success="reload">Open incident</button>{% endif %}
+  <button class="btn btn-sm" data-api data-url="/api/admin/security/alerts/{{ alert.alert_ref }}/status" data-body='{"status": "false_positive"}' data-confirm="Mark as false positive?" data-success="reload">False positive</button>
+{% endif %}
+{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('admin_security.overview') }}">Breach Detection</a> / {{ alert.alert_ref }}</nav>
+{% if alert.is_simulated %}<div class="alert alert-warn small"><span class="strong">Simulation {{ alert.simulation_ref }}.</span> Tagged telemetry only; no real data was accessed.</div><div class="spacer"></div>{% endif %}
+<div class="grid grid-4">
+  <div class="card kpi"><div class="kpi-label">Rule</div><div class="kpi-value small-kpi">{{ alert.rule_label }}</div></div>
+  <div class="card kpi"><div class="kpi-label">Severity / outcome</div><div class="kpi-value small-kpi"><span class="badge sev-{{ alert.severity }}">{{ alert.severity }}</span> <span class="badge fp-{{ alert.outcome }}">{{ alert.outcome }}</span></div></div>
+  <div class="card kpi"><div class="kpi-label">Source</div><div class="kpi-value small-kpi mono">{{ alert.source_ref[:22] }}</div><div class="kpi-sub">{{ alert.source_type.replace('_', ' ') }}{% if alert.actor_role %} · {{ alert.actor_role }}{% endif %}</div></div>
+  <div class="card kpi"><div class="kpi-label">Window</div><div class="kpi-value small-kpi">{{ alert.event_count }} events</div><div class="kpi-sub">{{ alert.first_seen|dt }} → {{ alert.last_seen|dt }}</div></div>
+</div>
+<div class="spacer"></div>
+<p>{{ alert.summary }}{% if alert.incident_ref %} · Incident <a class="mono" href="{{ url_for('admin_security.incident_page', ref=alert.incident_ref) }}">{{ alert.incident_ref }}</a>{% endif %}</p>
+<div class="spacer"></div>
+{% if alert.evidence.access %}
+<section class="card">
+  <div class="card-head"><h2>Data accessed</h2><span class="small muted">Fields returned vs refused · customers by internal reference</span></div>
+  <div class="table-wrap"><table class="table table-compact small">
+    <thead><tr><th>Time</th><th>Customer</th><th>Service</th><th>Location</th><th>Category</th><th>Fields</th><th>Outcome</th></tr></thead>
+    <tbody>{% for a in alert.evidence.access %}<tr><td class="nowrap">{{ a.created_at|dt }}</td><td class="mono">{{ a.customer_code or '—' }}</td><td>{{ a.service_code.replace('_', ' ') }}</td><td>{{ a.location_code }}</td><td>{{ a.data_category.replace('_', ' ') }}</td><td class="mono xsmall">{{ a.fields|join(', ') }}</td><td><span class="badge fp-{{ a.outcome }}">{{ a.outcome }}</span></td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<div class="spacer"></div>
+{% endif %}
+{% if alert.evidence.requests %}
+<section class="card">
+  <div class="card-head"><h2>Requests</h2></div>
+  <div class="table-wrap"><table class="table table-compact small">
+    <thead><tr><th>Time</th><th>Method</th><th>Path</th><th>Status</th><th class="right">Records returned</th><th>IP</th></tr></thead>
+    <tbody>{% for r in alert.evidence.requests %}<tr><td class="nowrap">{{ r.created_at|dt }}</td><td>{{ r.method }}</td><td class="mono xsmall">{{ r.path }}</td><td>{{ r.status }}</td><td class="num">{{ r.records_returned if r.records_returned is not none else '—' }}</td><td class="mono xsmall">{{ r.ip_address }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}
