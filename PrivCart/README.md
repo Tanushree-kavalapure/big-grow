@@ -188,22 +188,57 @@ flask --app app set-password user_402               # imported accounts have no 
 
 Set `PRIVCART_AUTO_IMPORT_DATASET=0` to skip the automatic import.
 
-## Delete My Data (erasure requests)
+## Delete My Data & Automated Erasure Engine (Phases 7–8)
 
-Privacy Centre → **Delete My Data** works like this:
+### Requesting erasure
+In Privacy Centre, **Delete My Data**:
 
-1. It shows a plan built from the customer's real footprint, listing every location as deleted, anonymised, kept (with the legal reason and retention period) or "processor asked to delete".
-2. The customer ticks an acknowledgement, types `DELETE MY DATA` and re-enters their password. Five wrong attempts in 15 minutes are throttled.
-3. The server records `erasure_requests` (ID `ER-YYMMDD-XXXXXX`, plan snapshot, re-authentication time) and an append-only `erasure_request_events` history.
-4. A partial unique index allows only one active request per customer.
+1. Shows a plan built from the customer's real footprint, with each location marked deleted, anonymised, kept (legal basis and retention date) or "processor asked to delete".
+2. Asks for an acknowledgement, the typed phrase `DELETE MY DATA` and the password again. Five failures in 15 minutes are throttled.
+3. Creates a request `ER-YYMMDD-XXXXXX`. A partial unique index allows only one active request per customer.
+4. Shows a **one-time tracking link** whose token is stored only as SHA-256. After erasure closes the account, that link still shows progress and serves the certificate.
 
-Order records are anonymised, not deleted: invoices must be kept for 7 years. Consent records are kept as proof.
+### Engine (`modules/erasure_engine.py`)
+A background worker, also available as `flask --app app process-erasures` and from the admin console:
 
-**The Automated Erasure Engine (Phases 7–8) is not implemented.** `modules/erasure.ENGINE_AVAILABLE`
-is `False`, so requests stay **Pending** with `engine_status = pending_implementation`, the UI says no
-data has been deleted, and `transition()` refuses `processing`/`completed`. The engine will call
-`transition()` and execute the stored plan. While a request is active, the footprint marks the affected
-locations **Pending Erasure**.
+1. Waits while the customer has orders in progress, because riders still need the address.
+2. Re-discovers the customer's data with the lineage module and creates one `erasure_tasks` row per storage location.
+3. Runs each location inside a **savepoint**, so a failure rolls back that location only. The account itself (`users`, `customer_profiles`) is anonymised last, and only after everything else succeeds, so retries stay possible.
+4. **Verifies** each location: rows remaining, placeholder checks, dangling foreign keys and a leak scan for the person's own identifiers. Only counts are stored.
+5. Asks the simulated processors (MapRoute, MailBridge) to delete. The request stays **awaiting third party** until they confirm; a processor failure fails the request.
+6. Retries failed requests automatically (`ERASURE_RETRY_AFTER_SECONDS`, `ERASURE_MAX_ATTEMPTS`) or on admin demand. Completed tasks are not re-run.
+7. On verified completion it does three things:
+   - issues the certificate and sends a completion notice;
+   - writes a **suppression list** of HMAC-SHA256 hashes of the person's source ID, emails and phones, so re-importing the dataset can't bring them back;
+   - closes the account, which ends existing sessions.
+
+| Action | Locations |
+|---|---|
+| Delete | saved addresses (orders are detached first), preferences, recommendation cache, analytics, notifications, imported export/backup/tickets/marketing list/analytics/session cache |
+| Anonymise | account, profile, orders (kept 7 years for tax), imported orders, app.log lines, audit-log IP/browser |
+| Retain | order items, deliveries, consent records (optional consents are withdrawn through the hash chain) |
+| Notify | MapRoute, MailBridge |
+
+### Certificates (`modules/certificates.py`)
+A PDF certificate (no extra dependencies) is issued **only after every location is verified**. It contains:
+- the request ID, certificate ID and completion date
+- the pseudonymous customer and subject references
+- the data categories affected
+- each location with its counts and verification result
+- processor confirmations
+- exceptions, with legal basis and retention date
+- a content SHA-256
+
+It never contains personal values. Admins can check a certificate with `GET /api/admin/certificates/<id>/verify`.
+
+### Retention (`modules/retention.py`)
+There are 11 policies (cache expiry, analytics 13 months, inbox 12 months, audit IP 12 months, order delivery details after 7 years, closed processor shares, and imported log/analytics/cache/backup/export copies). Admins can change periods and switch policies on or off; order data can't go below 7 years.
+
+- Each policy shows how many records are in scope and eligible now, plus the next expiry date.
+- The scheduler checks hourly (`RETENTION_CHECK_INTERVAL_SECONDS`), or run `flask --app app run-retention [--dry-run]`.
+- Every run is recorded in `retention_runs` and the audit log.
+
+**Admin → Erasure & Retention** shows requests, failed operations with retry, and process-now. It also lists certificates, retention policies (edit, dry run, apply) and run history.
 
 ## Order lifecycle
 
@@ -285,7 +320,7 @@ cd PrivCart
 python -m pytest
 ```
 
-The suite (91 tests) covers erasure requests, the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
+The suite (108 tests) covers the erasure engine, partial failures and retries, processors, certificates, retention, the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
 credentials, CSRF, role restrictions and ownership checks, catalogue, cart,
 checkout and stock, business order handling and inventory, delivery
 assignment, decline, claim and status flow, data minimisation for businesses
@@ -295,7 +330,7 @@ else.
 
 ## Not yet implemented (later branches)
 
-Automated Erasure Engine, Erasure Certificates and Retention Management, Breach
+Breach
 Detection Engine, Breach Blast-Radius Visualizer, and the Unified
 Admin/Security Dashboard. The navigation entries and placeholder pages for
 these already exist.

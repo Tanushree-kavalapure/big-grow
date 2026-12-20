@@ -30,7 +30,7 @@ def test_plan_explains_delete_anonymise_and_legal_retention(customer):
     assert orders["action"] == "anonymise" and "Tax" in orders["legal_basis"] and orders["retention"].startswith("7 years")
     assert items["consent_records"]["action"] == "retain" and items["consent_records"]["legal_basis"]
     assert all(i["records"] >= 1 and i["effect"] for i in plan["items"])
-    assert plan["engine_available"] is False
+    assert plan["engine_available"] is True
 
 
 def test_request_needs_confirmation_and_reauthentication(customer, app):
@@ -51,15 +51,17 @@ def test_repeated_wrong_passwords_are_throttled(customer):
     assert customer.post("/api/erasure-requests", GOOD).status_code == 429
 
 
-def test_request_is_recorded_pending_and_deletes_nothing(customer, app):
+def test_request_is_recorded_queued_and_deletes_nothing_until_processed(customer, app):
     before = _counts(app)
     req = data(customer.post("/api/erasure-requests", GOOD))
     assert re.fullmatch(r"ER-\d{6}-[0-9A-Z]{6}", req["request_ref"])
     assert req["status"] == "pending" and req["status_label"] == "Pending"
-    assert req["engine_status"] == "pending_implementation" and req["pending_implementation"]
-    assert req["events"][0]["to_status"] == "pending" and "no data has been deleted" in req["events"][0]["note"]
-    assert req["plan"]["items"] and req["reauthenticated_at"]
-    assert _counts(app) == before  # nothing deleted, anonymised or deactivated
+    assert req["engine_status"] == "queued" and not req["pending_implementation"]
+    assert req["events"][0]["to_status"] == "pending" and "nothing has been deleted" in req["events"][0]["note"]
+    assert req["plan"]["items"] and req["reauthenticated_at"] and req["access_token"]
+    after = _counts(app)
+    assert after.pop("notifications") == before.pop("notifications") + 1  # "request received" notice
+    assert after == before  # nothing deleted, anonymised or deactivated until the engine runs
     with app.app_context():
         from database.db import query_one
         row = query_one("SELECT * FROM erasure_requests WHERE request_ref = ?", (req["request_ref"],))
@@ -67,8 +69,10 @@ def test_request_is_recorded_pending_and_deletes_nothing(customer, app):
         assert query_one("SELECT 1 FROM audit_logs WHERE action = 'erasure.requested' AND entity_id = ?",
                          (req["request_ref"],))
     page = customer.get(f"/customer/privacy/erasure/{req['request_ref']}").data.decode()
-    assert "Pending Implementation" in page and "No data has been deleted" in page
+    assert "Queued for processing" in page and "Save your tracking link" in page
     assert "successfully deleted" not in page.lower()
+    again = customer.get(f"/customer/privacy/erasure/{req['request_ref']}").data.decode()
+    assert "Save your tracking link" not in again  # token shown once
 
 
 def test_duplicate_active_requests_are_prevented(customer, app):
@@ -97,14 +101,14 @@ def test_tracking_list_and_cancel_then_new_request(customer, make_client):
     assert second["request_ref"] != first and second["status"] == "pending"
 
 
-def test_engine_transitions_are_guarded_until_engine_exists(customer, app):
+def test_invalid_transitions_are_refused(customer, app):
     ref = data(customer.post("/api/erasure-requests", GOOD))["request_ref"]
     with app.test_request_context():
         from modules.api import ApiError
         from modules.erasure import transition
-        for target in ("completed", "processing"):
+        for target in ("completed", "failed"):
             with pytest.raises(ApiError):
-                transition(ref, target, None)  # no false "completed" without an engine
+                transition(ref, target, None)  # cannot skip processing or verification
     with app.app_context():
         from database.db import get_db
         with pytest.raises(sqlite3.DatabaseError, match="append-only"):
@@ -119,7 +123,8 @@ def test_footprint_shows_pending_erasure_without_changing_data(customer):
     nodes = {n["id"]: n for n in after["graph"]["nodes"]}
     assert nodes["addresses"]["status"] == "pending_erasure" and nodes["orders"]["status"] == "pending_erasure"
     assert nodes["consent_records"]["status"] != "pending_erasure"  # retained by law
-    rows = lambda fp: {(r["location"], r["category"]): r["records"] for r in fp["lineage"] if r["location"] != "audit_logs"}  # noqa: E731
+    rows = lambda fp: {(r["location"], r["category"]): r["records"] for r in fp["lineage"]  # noqa: E731
+                       if r["location"] not in ("audit_logs", "notification_store")}
     assert rows(after) == rows(before)  # nothing removed (only the request's own audit entry was added)
     assert "pending_erasure" in {s["code"] for s in after["statuses"]}
 
@@ -136,9 +141,9 @@ def test_roles_and_pages(customer, business, courier, admin):
         assert other.post("/api/erasure-requests", GOOD).status_code == 403
     assert "Delete My Data" in customer.get("/customer/privacy").data.decode()
     page = customer.get("/customer/privacy/erasure").data.decode()
-    assert "Re-enter your password" in page and "DELETE MY DATA" in page and "isn't live yet" in page
+    assert "Re-enter your password" in page and "DELETE MY DATA" in page and "Processing starts automatically" in page
     ref = data(customer.post("/api/erasure-requests", GOOD))["request_ref"]
     queue = data(admin.get("/api/admin/erasure-requests"))
-    assert queue[0]["request_ref"] == ref and queue[0]["engine_status"] == "pending_implementation"
-    assert ref in admin.get("/admin/modules/automated-erasure").data.decode()
+    assert queue[0]["request_ref"] == ref and queue[0]["engine_status"] == "queued"
+    assert ref in admin.get("/admin/erasure").data.decode()
     assert customer.get("/api/admin/erasure-requests").status_code == 403

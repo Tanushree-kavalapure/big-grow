@@ -64,6 +64,16 @@ class Config:
     DATASET_DIR = os.environ.get("PRIVCART_DATASET_DIR", os.path.join(BASE_DIR, "datasets"))
     AUTO_IMPORT_DATASET = os.environ.get("PRIVCART_AUTO_IMPORT_DATASET", "1") == "1"
 
+    # Erasure engine and retention (Phases 7-8)
+    BACKGROUND_JOBS = os.environ.get("PRIVCART_BACKGROUND_JOBS", "1") == "1"
+    ERASURE_WORKER_INTERVAL_SECONDS = int(os.environ.get("PRIVCART_ERASURE_WORKER_INTERVAL", 30))
+    RETENTION_CHECK_INTERVAL_SECONDS = int(os.environ.get("PRIVCART_RETENTION_INTERVAL", 3600))
+    PROCESSOR_ACK_DELAY_SECONDS = int(os.environ.get("PRIVCART_PROCESSOR_ACK_DELAY", 60))
+    ERASURE_RETRY_AFTER_SECONDS = 900
+    ERASURE_MAX_ATTEMPTS = 5
+    ERASURE_FAULT_INJECTION = set()      # location codes to fail on purpose (tests / drills)
+    ERASURE_PROCESSOR_FAILURES = set()   # simulated processors that report failure
+
 
 class DevelopmentConfig(Config):
     DEBUG = True
@@ -74,6 +84,8 @@ class TestingConfig(Config):
     SECRET_KEY = "test-secret-key"
     AUTO_SEED_DEMO = True
     AUTO_IMPORT_DATASET = False  # tests import explicitly
+    BACKGROUND_JOBS = False      # tests drive the engine directly
+    PROCESSOR_ACK_DELAY_SECONDS = 0
 
 
 class ProductionConfig(Config):

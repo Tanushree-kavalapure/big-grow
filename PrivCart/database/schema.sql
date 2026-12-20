@@ -481,6 +481,7 @@ CREATE TABLE IF NOT EXISTS external_identities (
     phone_normalised TEXT,
     source_created_at TEXT,
     credentials     TEXT    NOT NULL DEFAULT 'not_set' CHECK (credentials IN ('not_set', 'set')),
+    erased_at       TEXT,                             -- tombstone: re-imports must not bring the person back
     imported_at     TEXT    NOT NULL DEFAULT (datetime('now')),
     UNIQUE (source_system, external_id),
     UNIQUE (user_id, source_system)
@@ -596,6 +597,8 @@ CREATE TABLE IF NOT EXISTS erasure_requests (
     reason          TEXT,
     reauthenticated_at TEXT NOT NULL,
     failure_reason  TEXT,
+    access_token_hash TEXT,                           -- lets the customer track/download after their account closes
+    attempts        INTEGER NOT NULL DEFAULT 0,
     requested_at    TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at      TEXT    NOT NULL DEFAULT (datetime('now')),
     completed_at    TEXT
@@ -619,3 +622,96 @@ CREATE TRIGGER IF NOT EXISTS trg_erasure_events_no_update BEFORE UPDATE ON erasu
 BEGIN SELECT RAISE(ABORT, 'erasure_request_events is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS trg_erasure_events_no_delete BEFORE DELETE ON erasure_request_events
 BEGIN SELECT RAISE(ABORT, 'erasure_request_events is append-only'); END;
+
+-- ===========================================================================
+-- Phase 7: Automated Erasure Engine
+-- ===========================================================================
+
+-- One task per storage location per request; the engine runs, verifies and
+-- retries each independently so a partial failure never reports success.
+CREATE TABLE IF NOT EXISTS erasure_tasks (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id      INTEGER NOT NULL REFERENCES erasure_requests(id),
+    location_code   TEXT    NOT NULL,
+    action          TEXT    NOT NULL CHECK (action IN ('delete', 'anonymise', 'retain', 'notify')),
+    categories      TEXT    NOT NULL DEFAULT '[]',
+    status          TEXT    NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'running', 'completed', 'failed', 'awaiting_third_party')),
+    sequence        INTEGER NOT NULL DEFAULT 0,
+    records_before  INTEGER,
+    records_affected INTEGER,
+    verified        INTEGER NOT NULL DEFAULT 0,
+    verification    TEXT,                             -- JSON: counts only, never values
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,                             -- error class/message without personal data
+    legal_basis     TEXT,
+    retention_until TEXT,
+    started_at      TEXT,
+    completed_at    TEXT,
+    UNIQUE (request_id, location_code)
+);
+
+-- Deletion requests sent to (simulated) external processors.
+CREATE TABLE IF NOT EXISTS processor_deletion_requests (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id      INTEGER NOT NULL REFERENCES erasure_requests(id),
+    service_code    TEXT    NOT NULL,
+    shares          INTEGER NOT NULL,
+    processor_ref   TEXT    NOT NULL,
+    status          TEXT    NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'confirmed', 'failed')),
+    requested_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+    confirmed_at    TEXT,
+    UNIQUE (request_id, service_code)
+);
+
+-- ===========================================================================
+-- Phase 8: Erasure certificates and retention
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS erasure_certificates (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    certificate_id  TEXT    NOT NULL UNIQUE,          -- e.g. EC-261220-7K2M9Q
+    request_id      INTEGER NOT NULL UNIQUE REFERENCES erasure_requests(id),
+    issued_at       TEXT    NOT NULL,
+    content         TEXT    NOT NULL,                 -- JSON summary (no personal data)
+    content_sha256  TEXT    NOT NULL,
+    pdf             BLOB    NOT NULL,
+    pdf_sha256      TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS retention_policies (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    code            TEXT    NOT NULL UNIQUE,
+    location_code   TEXT    NOT NULL,
+    title           TEXT    NOT NULL,
+    description     TEXT    NOT NULL,
+    action          TEXT    NOT NULL CHECK (action IN ('delete', 'anonymise')),
+    retention_days  INTEGER NOT NULL CHECK (retention_days >= 0),
+    basis           TEXT    NOT NULL,                 -- which date the period counts from
+    is_active       INTEGER NOT NULL DEFAULT 1,
+    last_run_at     TEXT,
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_by      INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS retention_runs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_code     TEXT    NOT NULL,
+    dry_run         INTEGER NOT NULL DEFAULT 0,
+    eligible        INTEGER NOT NULL,
+    affected        INTEGER NOT NULL,
+    status          TEXT    NOT NULL CHECK (status IN ('completed', 'failed')),
+    error           TEXT,
+    triggered_by    TEXT    NOT NULL,                 -- 'scheduler' or 'admin:<public_id>' / 'cli'
+    ran_at          TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_retention_runs_policy ON retention_runs(policy_code, ran_at);
+
+-- Suppression list: keyed hashes (HMAC-SHA256) of an erased person's identifiers,
+-- so imports and syncs can recognise and skip them without storing the values.
+CREATE TABLE IF NOT EXISTS erasure_suppressions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    identifier_hash TEXT    NOT NULL UNIQUE,
+    kind            TEXT    NOT NULL CHECK (kind IN ('external_id', 'email', 'phone')),
+    request_id      INTEGER REFERENCES erasure_requests(id),
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);

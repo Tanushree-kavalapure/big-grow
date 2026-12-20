@@ -4,12 +4,10 @@ This module owns the *request workflow*: what will happen to each piece of
 the customer's data (the plan), re-authentication, one active request per
 customer, a unique request ID and a status history.
 
-It does NOT delete anything. Executing the plan is the job of the Automated
-Erasure Engine (Phases 7-8). Until that engine exists, `ENGINE_AVAILABLE` is
-False, requests stay `pending` with engine_status `pending_implementation`,
-and the UI says so plainly. The engine will drive requests through
-`transition()` (pending -> processing -> completed | failed) and execute the
-stored plan, which records every location, its action and its retention rule.
+Execution lives in modules/erasure_engine.py, which drives requests through
+`transition()` (pending -> processing -> completed | failed, failed -> pending
+on retry) and records a task per storage location. Certificates are issued by
+modules/certificates.py only after every task is verified.
 
 Actions per storage location:
   delete      remove the rows
@@ -18,9 +16,11 @@ Actions per storage location:
   retain      keep unchanged, with the legal reason and retention period
   notify      ask an external processor to delete its copy
 """
+import hashlib
 import json
+import secrets
 
-from flask import current_app
+from flask import current_app, session
 from werkzeug.security import check_password_hash
 
 from database.db import get_db, query_all, query_one
@@ -28,7 +28,7 @@ from modules.api import ApiError, Conflict, NotFound
 from modules.audit import log_event
 from modules.identifiers import random_code, unique_code, utc_now
 
-ENGINE_AVAILABLE = False
+ENGINE_AVAILABLE = True
 PLAN_VERSION = "1.0"
 CONFIRM_TEXT = "DELETE MY DATA"
 ACTIVE = ("pending", "processing")
@@ -39,6 +39,17 @@ TRANSITIONS = {
     "processing": {"completed", "failed"},
     "failed": {"pending"},          # retry
 }
+ENGINE_STATUS_LABELS = {
+    "queued": "Queued for processing",
+    "waiting_active_orders": "Waiting for active orders to finish",
+    "running": "Erasing data",
+    "awaiting_third_party": "Waiting for external processors to confirm deletion",
+    "verified": "Completed and verified",
+    "failed": "Some locations failed - retry scheduled",
+    "cancelled": "Cancelled",
+    "pending_implementation": "Waiting for the erasure engine",
+}
+ERASED = "[erased]"
 MAX_REAUTH_FAILURES = 5             # per 15 minutes
 
 # location -> (action, what happens, legal basis / reason for keeping, retention)
@@ -123,16 +134,57 @@ def _view(row, include=False):
     r["status_label"] = STATUS_LABELS[r["status"]]
     r["is_active"] = r["status"] in ACTIVE
     r["pending_implementation"] = r["engine_status"] == "pending_implementation"
+    r["engine_status_label"] = ENGINE_STATUS_LABELS.get(r["engine_status"], r["engine_status"])
     plan = json.loads(r.pop("plan"))
     r["plan_summary"] = plan["summary"]
+    r.pop("access_token_hash", None)
     if include:
         r["plan"] = plan
         r["events"] = [dict(e) for e in query_all(
             "SELECT from_status, to_status, actor_role, note, created_at FROM erasure_request_events"
             " WHERE request_id = ? ORDER BY id", (r["id"],))]
+        r["tasks"] = task_views(r["id"])
+        cert = query_one("SELECT certificate_id, issued_at, pdf_sha256 FROM erasure_certificates WHERE request_id = ?",
+                         (r["id"],))
+        r["certificate"] = dict(cert) if cert else None
+        r["processors"] = [dict(p) for p in query_all(
+            "SELECT service_code, shares, processor_ref, status, requested_at, confirmed_at"
+            " FROM processor_deletion_requests WHERE request_id = ? ORDER BY id", (r["id"],))]
     for k in ("id", "user_id"):
         r.pop(k, None)
     return r
+
+
+TASK_LABELS = {"pending": "Pending", "running": "Running", "completed": "Completed", "failed": "Failed",
+               "awaiting_third_party": "Awaiting processor"}
+
+
+def task_views(request_id):
+    inventory = {r["code"]: r["name"] for r in query_all("SELECT code, name FROM data_inventory")}
+    out = []
+    for t in query_all("SELECT * FROM erasure_tasks WHERE request_id = ? ORDER BY sequence, id", (request_id,)):
+        d = dict(t)
+        d["location_name"] = inventory.get(d["location_code"], d["location_code"])
+        d["categories"] = json.loads(d["categories"] or "[]")
+        d["verification"] = json.loads(d["verification"]) if d["verification"] else None
+        d["status_label"] = TASK_LABELS[d["status"]]
+        d["action_label"] = ACTION_LABELS[d["action"]]
+        d.pop("request_id", None)
+        out.append(d)
+    return out
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def get_by_token(ref, token):
+    """Lookup for customers whose account has already been closed by erasure."""
+    row = query_one("SELECT * FROM erasure_requests WHERE request_ref = ?", (ref,))
+    if row is None or not token or not row["access_token_hash"] or \
+            not secrets.compare_digest(row["access_token_hash"], _token_hash(token)):
+        raise NotFound("Erasure request not found.")
+    return _view(row, include=True)
 
 
 def list_requests(user_id):
@@ -188,7 +240,7 @@ def create_request(user, data):
             """INSERT INTO erasure_requests (request_ref, user_id, subject_ref, status, engine_status, plan,
                    plan_version, reason, reauthenticated_at, requested_at, updated_at)
                VALUES (?,?,?,'pending',?,?,?,?,?,?,?)""",
-            (ref, user["id"], user["public_id"], "available" if ENGINE_AVAILABLE else "pending_implementation",
+            (ref, user["id"], user["public_id"], "queued" if ENGINE_AVAILABLE else "pending_implementation",
              json.dumps(plan), PLAN_VERSION, reason, now, now, now))
     except Exception as exc:  # the partial unique index caught a concurrent duplicate
         db.rollback()
@@ -196,7 +248,10 @@ def create_request(user, data):
             raise Conflict("You already have an erasure request in progress.")
         raise
     rid = cur.lastrowid
-    note = ("Request received. Queued for the erasure engine." if ENGINE_AVAILABLE else
+    token = secrets.token_urlsafe(24)
+    db.execute("UPDATE erasure_requests SET access_token_hash = ? WHERE id = ?", (_token_hash(token), rid))
+    note = ("Request received and identity verified. Queued for the erasure engine; nothing has been deleted yet."
+            if ENGINE_AVAILABLE else
             "Request received and verified. Waiting for the Automated Erasure Engine (Phases 7-8); "
             "no data has been deleted yet.")
     db.execute("INSERT INTO erasure_request_events (request_id, from_status, to_status, actor_user_id, actor_role,"
@@ -204,9 +259,16 @@ def create_request(user, data):
     log_event("erasure.requested", "erasure_request", ref,
               {"subject": user["public_id"], "locations": len(plan["items"]), "plan_version": PLAN_VERSION,
                "engine": "available" if ENGINE_AVAILABLE else "pending_implementation"}, commit=False)
+    from modules import notifications
+    notifications.notify_erasure(db, user["id"], ref, "Your erasure request has been received and is queued.")
     db.commit()
+    notifications.push(user["id"])
     current_app.logger.info("Erasure request %s created", ref)
-    return get_request(user["id"], ref)
+    # Shown once on the status page; only its hash is stored.
+    session[f"erasure_token:{ref}"] = token
+    out = get_request(user["id"], ref)
+    out["access_token"] = token
+    return out
 
 
 def transition(ref, to_status, actor, note=None, failure_reason=None):
@@ -220,9 +282,13 @@ def transition(ref, to_status, actor, note=None, failure_reason=None):
     if to_status in ("processing", "completed") and not ENGINE_AVAILABLE:
         raise Conflict("The Automated Erasure Engine is not implemented yet; requests cannot be processed.")
     now = utc_now()
-    db.execute("UPDATE erasure_requests SET status = ?, updated_at = ?, failure_reason = COALESCE(?, failure_reason),"
+    engine_status = {"processing": "running", "completed": "verified", "failed": "failed", "pending": "queued",
+                     "cancelled": "cancelled"}[to_status]
+    db.execute("UPDATE erasure_requests SET status = ?, engine_status = ?, updated_at = ?,"
+               " failure_reason = CASE WHEN ? = 'pending' THEN NULL ELSE COALESCE(?, failure_reason) END,"
+               " attempts = attempts + CASE WHEN ? = 'processing' THEN 1 ELSE 0 END,"
                " completed_at = CASE WHEN ? = 'completed' THEN ? ELSE completed_at END WHERE id = ?",
-               (to_status, now, failure_reason, to_status, now, row["id"]))
+               (to_status, engine_status, now, to_status, failure_reason, to_status, to_status, now, row["id"]))
     db.execute("INSERT INTO erasure_request_events (request_id, from_status, to_status, actor_user_id, actor_role,"
                " note, created_at) VALUES (?,?,?,?,?,?,?)",
                (row["id"], row["status"], to_status, actor["id"] if actor else None,
@@ -241,6 +307,17 @@ def cancel_request(user, ref):
     return get_request(user["id"], ref)
 
 
+def erased_locations(user_id):
+    """Locations a completed request deleted or anonymised: task id, action, records, categories."""
+    row = query_one("SELECT id FROM erasure_requests WHERE user_id = ? AND status = 'completed'"
+                    " ORDER BY id DESC LIMIT 1", (user_id,))
+    if row is None:
+        return {}
+    return {t["location_code"]: dict(t) for t in query_all(
+        "SELECT location_code, action, records_affected, categories FROM erasure_tasks WHERE request_id = ?"
+        " AND status = 'completed' AND action IN ('delete', 'anonymise', 'notify')", (row["id"],))}
+
+
 def pending_locations(user_id):
     """Locations the active request will delete or anonymise (for the footprint)."""
     row = active_request(user_id)
@@ -253,12 +330,20 @@ def pending_locations(user_id):
 def admin_queue(limit=100):
     rows = query_all(
         """SELECT er.request_ref, er.status, er.engine_status, er.requested_at, er.updated_at, er.plan,
-                  cp.customer_code FROM erasure_requests er
+                  er.attempts, er.failure_reason, er.completed_at, cp.customer_code,
+                  (SELECT COUNT(*) FROM erasure_tasks t WHERE t.request_id = er.id) AS tasks,
+                  (SELECT COUNT(*) FROM erasure_tasks t WHERE t.request_id = er.id AND t.status = 'completed') AS done,
+                  (SELECT COUNT(*) FROM erasure_tasks t WHERE t.request_id = er.id AND t.status = 'failed') AS failed,
+                  (SELECT COUNT(*) FROM erasure_tasks t WHERE t.request_id = er.id
+                     AND t.status = 'awaiting_third_party') AS awaiting,
+                  (SELECT certificate_id FROM erasure_certificates c WHERE c.request_id = er.id) AS certificate_id
+           FROM erasure_requests er
            LEFT JOIN customer_profiles cp ON cp.user_id = er.user_id ORDER BY er.id DESC LIMIT ?""", (limit,))
     out = []
     for r in rows:
         d = dict(r)
         d["plan_summary"] = json.loads(d.pop("plan"))["summary"]
         d["status_label"] = STATUS_LABELS[d["status"]]
+        d["engine_status_label"] = ENGINE_STATUS_LABELS.get(d["engine_status"], d["engine_status"])
         out.append(d)
     return out

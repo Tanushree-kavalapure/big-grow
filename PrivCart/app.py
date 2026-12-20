@@ -41,13 +41,18 @@ def create_app(config_name=None, overrides=None):
     from dashboards.customer.routes import bp as customer_bp
     from dashboards.delivery.routes import bp as delivery_bp
 
+    from dashboards.admin.erasure_routes import bp as admin_erasure_bp
     from dashboards.admin.privacy_routes import bp as admin_privacy_bp
+    from dashboards.customer.erasure_public import bp as erasure_public_bp
 
-    for bp in (auth_bp, customer_bp, privacy_bp, business_bp, delivery_bp, admin_bp, admin_privacy_bp):
+    for bp in (auth_bp, customer_bp, privacy_bp, business_bp, delivery_bp, admin_bp, admin_privacy_bp,
+               admin_erasure_bp, erasure_public_bp):
         app.register_blueprint(bp)
 
     _register_errors(app)
     _register_template_helpers(app)
+    from modules import scheduler
+    scheduler.start(app)
     return app
 
 

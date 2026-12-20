@@ -1,0 +1,35 @@
+{# Erasure request progress: tasks per storage location, processors, history. No personal data. #}
+{% macro progress(req, certificate_url=None) %}
+<div class="grid grid-4">
+  <div class="card kpi"><div class="kpi-label">Status</div><div class="kpi-value small-kpi"><span class="badge er-{{ req.status }}">{{ req.status_label }}</span></div><div class="kpi-sub">{{ req.engine_status_label }}</div></div>
+  <div class="card kpi"><div class="kpi-label">Locations</div><div class="kpi-value">{{ req.tasks|length or req.plan['items']|length }}</div><div class="kpi-sub">{{ req.tasks|selectattr('status', 'equalto', 'completed')|list|length }} completed &amp; verified</div></div>
+  <div class="card kpi"><div class="kpi-label">Attempts</div><div class="kpi-value">{{ req.attempts }}</div><div class="kpi-sub">{% if req.failure_reason %}{{ req.failure_reason }}{% else %}No failures{% endif %}</div></div>
+  <div class="card kpi"><div class="kpi-label">Certificate</div><div class="kpi-value small-kpi">{% if req.certificate %}<span class="mono">{{ req.certificate.certificate_id }}</span>{% else %}<span class="muted">Not yet</span>{% endif %}</div>
+    <div class="kpi-sub">{% if req.certificate and certificate_url %}<a href="{{ certificate_url }}">Download PDF</a>{% elif req.certificate %}Issued {{ req.certificate.issued_at|dt }}{% else %}Issued after verified completion{% endif %}</div></div>
+</div>
+<div class="spacer"></div>
+<div class="split">
+  <section class="card">
+    <div class="card-head"><h2>Storage locations</h2><span class="small muted">One task per location · verified after each change</span></div>
+    <div class="table-wrap"><table class="table table-compact small">
+      <thead><tr><th>Location</th><th>Action</th><th class="right">Found</th><th class="right">Changed</th><th>Status</th><th>Verification / exception</th></tr></thead>
+      <tbody>
+      {% for t in req.tasks %}
+        <tr><td class="strong">{{ t.location_name }}</td><td>{{ t.action_label }}</td><td class="num">{{ t.records_before if t.records_before is not none else '—' }}</td><td class="num">{{ t.records_affected if t.records_affected is not none else '—' }}</td>
+          <td><span class="badge task-{{ t.status }}">{{ t.status_label }}</span>{% if t.attempts > 1 %} <span class="xsmall muted">{{ t.attempts }} tries</span>{% endif %}</td>
+          <td class="xsmall">{% if t.last_error and t.status == 'failed' %}<span class="text-bad">{{ t.last_error }}</span>{% elif t.verification %}{% for k, v in t.verification.items() %}{{ k.replace('_', ' ') }}: {{ v }}{{ '; ' if not loop.last }}{% endfor %}{% endif %}{% if t.legal_basis %}<div class="muted">Kept: {{ t.legal_basis }}{% if t.retention_until %} until {{ t.retention_until }}{% endif %}</div>{% endif %}</td></tr>
+      {% else %}
+        {% for i in req.plan['items'] %}<tr><td class="strong">{{ i.location_name }}</td><td>{{ i.action_label }}</td><td class="num">{{ i.records }}</td><td class="num">—</td><td><span class="badge task-pending">Queued</span></td><td class="xsmall muted">{{ i.legal_basis or '' }}</td></tr>{% endfor %}
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% if req.processors %}
+    <div class="card-foot small">{% for p in req.processors %}<div>External processor <span class="strong">{{ p.service_code }}</span>: deletion {{ p.status }} · ref <span class="mono">{{ p.processor_ref }}</span>{% if p.confirmed_at %} · confirmed {{ p.confirmed_at|dt }}{% endif %}</div>{% endfor %}</div>
+    {% endif %}
+  </section>
+  <aside class="card card-pad stack">
+    <h2>History</h2>
+    {% for e in req.events %}<div class="small"><span class="muted nowrap">{{ e.created_at|dt }}</span><br>{{ e.note or (e.to_status|capitalize) }}</div>{% endfor %}
+  </aside>
+</div>
+{% endmacro %}

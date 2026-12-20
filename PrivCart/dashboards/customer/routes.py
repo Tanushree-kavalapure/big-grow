@@ -373,4 +373,7 @@ def erasure_page():
 
 @bp.route("/customer/privacy/erasure/<ref>")
 def erasure_status_page(ref):
-    return render_template("customer/erasure_status.html", req=erasure.get_request(g.user["id"], ref))
+    from flask import session
+    token = session.pop(f"erasure_token:{ref}", None)  # shown once
+    return render_template("customer/erasure_status.html", req=erasure.get_request(g.user["id"], ref),
+                           token=token)
