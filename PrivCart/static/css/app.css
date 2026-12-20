@@ -572,3 +572,9 @@ fieldset[disabled] .chip-check { opacity: .55; cursor: not-allowed; }
 .audit-audit { background: var(--neutral-soft); color: var(--ink-2); }
 .audit-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 900px) { .audit-filters { grid-template-columns: 1fr; } }
+
+/* Product pictures */
+.tile.has-image { padding: 0; }
+.tile.has-image img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s var(--ease); }
+.product-card:hover .tile.has-image img { transform: scale(1.04); }
+.tile-sm.has-image { border: 1px solid var(--line); }

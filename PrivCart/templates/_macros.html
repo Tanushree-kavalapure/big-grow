@@ -54,10 +54,16 @@
 {%- endmacro %}
 
 {% macro tile(product, size='') -%}
+{%- if product.image_url -%}
+<div class="tile has-image {{ 'tile-' ~ size if size }} cat-{{ product.category_slug or 'pantry' }}">
+  <img src="{{ product.image_url }}" alt="{{ product.name or product.product_name }}" loading="lazy" width="400" height="300">
+</div>
+{%- else -%}
 <div class="tile {{ 'tile-' ~ size if size }} cat-{{ product.category_slug or 'pantry' }}" aria-hidden="true">
   {% if size != 'sm' %}<span class="tile-cat">{{ product.category_name or 'Grocery' }}</span>{% endif %}
   <span class="mono-mark">{{ initials(product.name or product.product_name)|upper }}</span>
 </div>
+{%- endif -%}
 {%- endmacro %}
 
 {% macro flashes() -%}

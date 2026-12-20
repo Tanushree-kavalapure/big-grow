@@ -72,7 +72,8 @@ def _migrate(conn):
                                ("external_identities", "erased_at", "TEXT"),
                                ("data_access_records", "fields", "TEXT"),
                                ("data_access_records", "is_simulated", "INTEGER NOT NULL DEFAULT 0"),
-                               ("data_access_records", "simulation_id", "INTEGER")):
+                               ("data_access_records", "simulation_id", "INTEGER"),
+                               ("products", "image_url", "TEXT")):
         if table in tables and column not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
     if "erasure_requests" in tables:

@@ -9,6 +9,7 @@ allowed to flow. Customer-specific footprints are discovered from real rows
 Phase 1-4 databases are upgraded in place.
 """
 import json
+import os
 
 # code -> (label, description shown to customers)
 DATA_CATEGORIES = {
@@ -300,6 +301,26 @@ def ensure_reference_data(conn):
     conn.commit()
     from modules.retention import ensure_policies
     ensure_policies(conn)
+    ensure_product_images(conn)
     # Older databases: chain any consent records that predate the audit log.
     from modules.consent import backfill_audit_chain
     backfill_audit_chain(conn)
+
+
+PRODUCT_IMAGE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "images",
+                                 "products")
+
+
+def ensure_product_images(conn):
+    """Give products without a picture the bundled illustration that matches their SKU."""
+    if not os.path.isdir(PRODUCT_IMAGE_DIR):
+        return 0
+    available = {f[:-4] for f in os.listdir(PRODUCT_IMAGE_DIR) if f.endswith(".svg")}
+    n = 0
+    for row in conn.execute("SELECT id, sku FROM products WHERE image_url IS NULL").fetchall():
+        key = row[1].lower()
+        if key in available:
+            conn.execute("UPDATE products SET image_url = ? WHERE id = ?", (f"/static/images/products/{key}.svg", row[0]))
+            n += 1
+    conn.commit()
+    return n

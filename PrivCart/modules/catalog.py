@@ -8,7 +8,7 @@ from modules.identifiers import utc_now
 
 PRODUCT_SELECT = """
     SELECT p.id, p.business_id, p.category_id, p.sku, p.name, p.description, p.unit, p.price_cents,
-           p.is_available, p.created_at, p.updated_at,
+           p.is_available, p.image_url, p.created_at, p.updated_at,
            COALESCE(i.quantity, 0) AS stock, COALESCE(i.low_stock_threshold, 5) AS low_stock_threshold,
            c.name AS category_name, c.slug AS category_slug,
            b.business_name, b.is_open AS business_open
