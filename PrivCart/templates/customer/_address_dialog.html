@@ -1,0 +1,19 @@
+<dialog class="modal" id="address-dialog" aria-labelledby="address-dialog-title">
+  <form data-api-form data-method="POST" action="/api/addresses" data-success="reload">
+    <div class="card-head"><h2 id="address-dialog-title" data-dialog-title>Add address</h2><button type="button" class="btn btn-ghost btn-sm" data-close-dialog aria-label="Close">Close</button></div>
+    <div class="card-body form-grid">
+      <div class="field"><label>Label</label><input class="input" name="label" placeholder="Home, Work…" maxlength="30"><div class="field-error"></div></div>
+      <div class="field"><label>Recipient name</label><input class="input" name="recipient_name" value="{{ current_user.full_name }}" required><div class="field-error"></div></div>
+      <div class="field full"><label>Address line 1</label><input class="input" name="line1" required autocomplete="address-line1"><div class="field-error"></div></div>
+      <div class="field full"><label>Address line 2 (optional)</label><input class="input" name="line2" autocomplete="address-line2"><div class="field-error"></div></div>
+      <div class="field"><label>City</label><input class="input" name="city" required autocomplete="address-level2"><div class="field-error"></div></div>
+      <div class="field"><label>State</label><input class="input" name="state" autocomplete="address-level1"><div class="field-error"></div></div>
+      <div class="field"><label>Postal code</label><input class="input" name="postal_code" required autocomplete="postal-code"><div class="field-error"></div></div>
+      <div class="field"><label>Phone for delivery</label><input class="input" name="phone" type="tel" value="{{ current_user.phone or '' }}" required><div class="field-error"></div></div>
+      <div class="field full"><label>Delivery instructions (optional)</label><input class="input" name="instructions" maxlength="200"><div class="field-error"></div></div>
+      <label class="check full"><input type="checkbox" name="is_default"> Make this my default address</label>
+      <div class="form-error hidden full" role="alert"></div>
+    </div>
+    <div class="card-foot row-between"><span class="xsmall muted">Shared with your delivery partner only while they carry your order.</span><button class="btn btn-primary" type="submit">Save address</button></div>
+  </form>
+</dialog>

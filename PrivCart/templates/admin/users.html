@@ -1,0 +1,33 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Users{% endblock %}
+{% block heading %}User management{% endblock %}
+{% block content %}
+<form class="row wrap" method="get" action="{{ url_for('admin.users_page') }}">
+  <input class="input grow" name="q" type="search" value="{{ q }}" placeholder="Search name, email, customer ID, source ID (user_402) or store" aria-label="Search users">
+  <select class="select" name="role" data-autosubmit aria-label="Role">
+    <option value="">All roles</option>
+    {% for r, l in role_labels.items() %}<option value="{{ r }}" {{ 'selected' if role == r }}>{{ l }}</option>{% endfor %}
+  </select>
+  <button class="btn" type="submit">Filter</button>
+</form>
+<div class="spacer"></div>
+<section class="card" data-region="users">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>User</th><th>Role</th><th>Identifier</th><th>Joined</th><th>Last sign-in</th><th>Active</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td><div class="strong">{{ u.full_name }}</div><div class="xsmall muted">{{ u.email }}</div></td>
+        <td><span class="badge plain">{{ role_labels[u.role] }}</span></td>
+        <td class="mono xsmall">{{ u.customer_code or u.business_code or u.partner_code or '—' }}{% if u.business_name %}<div class="muted">{{ u.business_name }}</div>{% endif %}{% if u.external_id %}<div class="muted">imported · {{ u.external_id }}</div>{% endif %}</td>
+        <td class="small nowrap">{{ u.created_at|dt('date') }}</td>
+        <td class="small nowrap">{{ u.last_login_at|dt }}</td>
+        <td>{% if u.id == current_user.id %}<span class="xsmall muted">You</span>{% else %}<label class="toggle"><input type="checkbox" {{ 'checked' if u.is_active }} data-toggle-url="/api/admin/users/{{ u.public_id }}" data-field="is_active" data-success-message="Account activated" data-off-message="Account deactivated"><span class="track"></span><span class="sr-only">Active</span></label>{% endif %}</td>
+      </tr>
+    {% else %}<tr><td colspan="6"><div class="empty small">No users match.</div></td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

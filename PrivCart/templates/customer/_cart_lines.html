@@ -1,0 +1,26 @@
+{% from "_macros.html" import tile %}
+{% for g in cart.groups %}
+<section class="card">
+  <div class="card-head"><h3>{{ g.business_name }}</h3><span class="small muted">{{ g['items']|length }} item{{ '' if g['items']|length == 1 else 's' }} · delivered separately</span></div>
+  {% for i in g['items'] %}
+  <div class="line-item">
+    {{ tile(i, 'sm') }}
+    <div class="info">
+      <div class="strong">{{ i.name }}</div>
+      <div class="small muted">{{ i.unit }} · {{ i.price_cents|money }} each</div>
+      {% if i.problem %}<div class="small"><span class="badge badge-bad plain">{{ i.problem }}</span></div>{% endif %}
+    </div>
+    {% if editable %}
+    <div class="stepper" data-url="/api/cart/items/{{ i.product_id }}" data-confirm-remove="Remove {{ i.name }} from your cart?">
+      <button type="button" data-step="-1" aria-label="Decrease {{ i.name }}">&minus;</button>
+      <input type="number" min="0" max="{{ [i.stock, 50]|min if i.stock else i.quantity }}" value="{{ i.quantity }}" aria-label="Quantity of {{ i.name }}">
+      <button type="button" data-step="1" aria-label="Increase {{ i.name }}">+</button>
+    </div>
+    {% else %}<span class="small muted">× {{ i.quantity }}</span>{% endif %}
+    <span class="line-total">{{ i.line_total_cents|money }}</span>
+    {% if editable %}<button class="btn btn-ghost btn-sm" data-api data-method="DELETE" data-url="/api/cart/items/{{ i.product_id }}" aria-label="Remove {{ i.name }}">Remove</button>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="card-foot small row-between"><span class="muted">Subtotal {{ g.subtotal_cents|money }} · Delivery {{ 'Free' if not g.delivery_fee_cents else g.delivery_fee_cents|money }}</span><span class="strong">{{ g.total_cents|money }}</span></div>
+</section>
+{% endfor %}

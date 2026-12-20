@@ -1,0 +1,17 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Businesses{% endblock %}
+{% block heading %}Business accounts{% endblock %}
+{% block content %}
+<section class="card" data-region="businesses"><div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Business</th><th>Owner</th><th>Location</th><th class="right">Products</th><th class="right">Orders</th><th class="right">Open</th><th class="right">Delivered revenue</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for b in businesses %}
+      <tr><td><div class="strong">{{ b.business_name }}</div><div class="xsmall muted mono">{{ b.business_code }}</div></td><td class="small">{{ b.owner_name }}<div class="xsmall muted">{{ b.email }}</div></td><td class="small">{{ b.city or '—' }} {{ b.postal_code or '' }}</td>
+        <td class="num">{{ b.product_count }}</td><td class="num">{{ b.order_count }}</td><td class="num">{{ b.open_orders }}</td><td class="num">{{ b.revenue_cents|money }}</td>
+        <td>{% if b.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-bad">Inactive</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="8"><div class="empty small">No businesses yet.</div></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></section>
+{% endblock %}

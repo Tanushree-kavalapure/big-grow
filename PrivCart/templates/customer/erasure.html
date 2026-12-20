@@ -1,0 +1,61 @@
+{% extends "customer/_layout.html" %}
+{% block title %}Delete My Data{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('customer.privacy_page') }}">Privacy Centre</a> / Delete My Data</nav>
+<div class="page-head"><div><span class="eyebrow">Right to erasure</span><h1>Delete My Data</h1><p>Here is exactly what happens to each piece of your data. Some records must be kept by law; those are anonymised instead.</p></div></div>
+
+{% if not plan.engine_available %}
+<div class="alert alert-warn"><span class="strong">Automatic erasure isn't live yet.</span> You can submit a verified request now and track it here. It will stay <span class="strong">Pending</span> until the Automated Erasure Engine is released. Until then, none of your data is deleted.</div>
+<div class="spacer"></div>
+{% endif %}
+
+<div class="split">
+  <section class="card">
+    <div class="card-head"><h2>What will happen</h2><span class="small muted">{{ plan.summary.delete }} deleted · {{ plan.summary.anonymise }} anonymised · {{ plan.summary.retain }} kept · {{ plan.summary.notify }} processors notified</span></div>
+    <div class="table-wrap">
+      <table class="table table-compact small">
+        <thead><tr><th>Where</th><th>Data</th><th class="right">Records</th><th>Action</th><th>Details</th></tr></thead>
+        <tbody>
+        {% for i in plan['items'] %}
+          <tr><td class="strong">{{ i.location_name }}</td><td>{{ i.category_labels|join(', ') }}</td><td class="num">{{ i.records }}</td>
+            <td><span class="badge plain {{ 'badge-bad' if i.action == 'delete' else 'badge-warn' if i.action == 'anonymise' else 'badge-info' if i.action == 'notify' else '' }}">{{ i.action_label }}</span></td>
+            <td>{{ i.effect }}{% if i.legal_basis %}<div class="xsmall muted">Why kept: {{ i.legal_basis }}{% if i.retention %} · {{ i.retention }}{% endif %}</div>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="stack sticky">
+    {% for b in plan.blockers %}<div class="alert alert-info small">{{ b.message }}</div>{% endfor %}
+    {% if active_ref %}
+    <div class="card card-pad stack-sm"><h2>Request in progress</h2><p class="small">You already have an active erasure request.</p><a class="btn btn-primary" href="{{ url_for('customer.erasure_status_page', ref=active_ref) }}">Track {{ active_ref }}</a></div>
+    {% else %}
+    <form class="card card-pad stack" data-api-form data-method="POST" action="/api/erasure-requests" data-success="redirect" data-success-message="Erasure request submitted">
+      <h2>Confirm your request</h2>
+      <div class="field"><label for="er-reason">Reason (optional)</label><textarea class="textarea" id="er-reason" name="reason" maxlength="500"></textarea><div class="field-error"></div></div>
+      <div class="field"><label class="check"><input type="checkbox" name="acknowledge"> <span>I understand my account will be closed, the data above will be deleted or anonymised, and this cannot be undone once processing starts.</span></label><div class="field-error"></div></div>
+      <div class="field"><label for="er-confirm">Type <span class="mono strong">{{ confirm_text }}</span></label><input class="input mono" id="er-confirm" name="confirm_text" autocomplete="off" required><div class="field-error"></div></div>
+      <div class="field"><label for="er-pw">Re-enter your password</label><input class="input" id="er-pw" name="password" type="password" autocomplete="current-password" required><div class="field-error"></div></div>
+      <div class="form-error hidden" role="alert"></div>
+      <button class="btn btn-danger btn-lg btn-block" type="submit">Submit erasure request</button>
+      <p class="xsmall muted">You can cancel while the request is pending.</p>
+    </form>
+    {% endif %}
+  </aside>
+</div>
+
+{% if requests %}
+<div class="spacer"></div>
+<section class="card">
+  <div class="card-head"><h2>Your erasure requests</h2></div>
+  <div class="table-wrap"><table class="table table-compact">
+    <thead><tr><th>Request</th><th>Submitted</th><th>Status</th><th>Engine</th><th></th></tr></thead>
+    <tbody>{% for r in requests %}
+      <tr><td class="mono">{{ r.request_ref }}</td><td class="nowrap small">{{ r.requested_at|dt }}</td><td><span class="badge er-{{ r.status }}">{{ r.status_label }}</span></td>
+        <td class="small">{{ 'Pending implementation' if r.pending_implementation else 'Available' }}</td><td class="right"><a class="btn btn-sm btn-ghost" href="{{ url_for('customer.erasure_status_page', ref=r.request_ref) }}">Track</a></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

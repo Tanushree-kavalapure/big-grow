@@ -1,0 +1,69 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Consent Monitoring{% endblock %}
+{% block heading %}Consent Monitoring{% endblock %}
+{% block content %}
+<div data-region="consent" class="stack-lg">
+  <div class="grid grid-4">
+    <div class="card kpi"><div class="kpi-label">Active permissions</div><div class="kpi-value">{{ summary.active_permissions }}</div><div class="kpi-sub">Optional purposes currently granted</div></div>
+    <div class="card kpi"><div class="kpi-label">Withdrawn permissions</div><div class="kpi-value">{{ summary.withdrawn_permissions }}</div><div class="kpi-sub">Latest decision is a withdrawal</div></div>
+    <div class="card kpi"><div class="kpi-label">Consent changes</div><div class="kpi-value">{{ summary.changes }}</div><div class="kpi-sub">{{ summary.grants }} grants · {{ summary.withdrawals }} withdrawals in {{ summary.days }} days</div></div>
+    <div class="card kpi"><div class="kpi-label">Audit chain</div><div class="kpi-value small-kpi">{% if chain.valid %}<span class="text-ok">Verified</span>{% else %}<span class="text-bad">Broken</span>{% endif %}</div><div class="kpi-sub">{{ chain.entries }} entries, SHA-256 linked{% if not chain.valid %} · fails at #{{ chain.broken_at }}{% endif %}</div></div>
+  </div>
+  {% if not chain.valid %}<div class="alert alert-error">Consent history integrity check failed at entry #{{ chain.broken_at }}: {{ chain.reason }}</div>{% endif %}
+
+  <section class="card">
+    <div class="card-head"><h2>Permissions by purpose</h2><span class="small muted">{{ summary.customers }} customers</span></div>
+    <div class="card-body stack">
+      {% for p in summary.by_purpose %}
+      {% set total = (p.granted + p.withdrawn + p.not_set) or 1 %}
+      <div class="stack-sm">
+        <div class="row-between small"><span><span class="strong">{{ p.title }}</span> <span class="muted">· {{ p.data_category.replace('_', ' ') }}</span></span><span class="muted num">{{ p.granted }} granted · {{ p.withdrawn }} withdrawn · {{ p.not_set }} never set</span></div>
+        <div class="stack-bar" role="img" aria-label="{{ p.title }}: {{ p.granted }} granted, {{ p.withdrawn }} withdrawn, {{ p.not_set }} not set">
+          <span class="c-ok" data-width="{{ p.granted * 100 / total }}"></span><span class="c-warn" data-width="{{ p.withdrawn * 100 / total }}"></span><span class="c-muted" data-width="{{ p.not_set * 100 / total }}"></span>
+        </div>
+      </div>
+      {% endfor %}
+      <div class="legend"><span><i class="c-ok"></i>Granted</span><span><i class="c-warn"></i>Withdrawn</span><span><i class="c-muted"></i>Never set (off by default)</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Customer lookup</h2></div>
+    <div class="card-body stack">
+      {% with action=url_for('admin_privacy.consent_page') %}{% include "admin/_customer_search.html" %}{% endwith %}
+      {% if state %}
+      <div class="table-wrap">
+        <table class="table table-compact small">
+          <thead><tr><th>Purpose</th><th>Category</th><th>Basis</th><th>Status</th><th>Version</th><th>Changed</th></tr></thead>
+          <tbody>
+          {% for p in state.preferences %}
+            <tr><td class="strong">{{ p.title }}</td><td>{{ p.category_label }}</td><td>{{ p.lawful_basis.replace('_', ' ') }}</td>
+              <td>{% if not p.optional %}<span class="badge plain">Required</span>{% elif p.permitted %}<span class="badge badge-ok plain">Granted</span>{% else %}<span class="badge badge-warn plain">{{ p.status.replace('_', ' ').capitalize() }}</span>{% endif %}</td>
+              <td class="mono">{{ p.version or '—' }}</td><td class="nowrap">{{ p.changed_at|dt }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <a class="btn btn-sm" href="{{ url_for('admin_privacy.footprint_page', customer=state.customer_ref) }}">View data footprint for {{ state.customer_ref }}</a>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>{{ 'Consent history for ' ~ state.customer_ref if state else 'Recent consent history' }}</h2><span class="small muted">Append-only · hash-chained</span></div>
+    <div class="table-wrap">
+      <table class="table table-compact small">
+        <thead><tr><th>#</th><th>Time</th><th>Customer</th><th>Purpose</th><th>Change</th><th>Version</th><th>Actor</th><th>Hash</th></tr></thead>
+        <tbody>
+        {% for e in (state.history if state else feed) %}
+          <tr><td class="num">{{ e.id }}</td><td class="nowrap">{{ e.created_at|dt }}</td><td class="mono">{{ e.customer_code or '—' }}</td><td>{{ e.purpose_title or e.purpose_code }}</td>
+            <td><span class="muted">{{ e.previous_status.replace('_', ' ') }}</span> → <span class="strong">{{ e.new_status.replace('_', ' ') }}</span></td>
+            <td class="mono">{{ e.policy_version }}</td><td>{{ role_labels.get(e.actor_role, e.actor_role) }} <span class="muted">({{ e.source.replace('_', ' ') }})</span></td>
+            <td class="mono xsmall muted" title="prev {{ e.prev_hash }}&#10;this {{ e.hash }}">{{ e.hash[:10] }}…</td></tr>
+        {% else %}<tr><td colspan="8"><div class="empty small">No consent events.</div></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "customer/_layout.html" %}
+{% from "_macros.html" import tile, stock_badge, privacy_note %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('customer.store') }}">Store</a> / {% if product.category_slug %}<a href="{{ url_for('customer.store', category=product.category_slug) }}">{{ product.category_name }}</a> / {% endif %}{{ product.name }}</nav>
+<div class="grid grid-2" data-region="product">
+  <div>{{ tile(product, 'lg') }}</div>
+  <div class="stack-lg">
+    <div class="stack-sm">
+      <span class="eyebrow">{{ product.business_name }}</span>
+      <h1>{{ product.name }}</h1>
+      <p class="muted">{{ product.unit }}</p>
+    </div>
+    <div class="row"><span class="price price-lg">{{ product.price_cents|money }}</span>{{ stock_badge(product.stock_state) }}</div>
+    {% if product.description %}<p>{{ product.description }}</p>{% endif %}
+    <dl class="dl">
+      <dt>Category</dt><dd>{{ product.category_name or '—' }}</dd>
+      <dt>Sold by</dt><dd>{{ product.business_name }}</dd>
+      <dt>Availability</dt><dd>{% if product.purchasable %}{{ product.stock }} in stock{% else %}Not available right now{% endif %}</dd>
+      <dt>SKU</dt><dd class="mono">{{ product.sku }}</dd>
+    </dl>
+    {% if product.purchasable %}
+      {% if in_cart.get(product.id) %}
+      <div class="row">
+        <div class="stepper" data-url="/api/cart/items/{{ product.id }}">
+          <button type="button" data-step="-1" aria-label="Decrease">&minus;</button>
+          <input type="number" min="0" max="{{ [product.stock, 50]|min }}" value="{{ in_cart[product.id] }}" aria-label="Quantity">
+          <button type="button" data-step="1" aria-label="Increase">+</button>
+        </div>
+        <a class="btn btn-primary" href="{{ url_for('customer.cart_page') }}">Go to cart</a>
+      </div>
+      {% else %}
+      <button class="btn btn-primary btn-lg" data-api data-method="POST" data-url="/api/cart/items" data-body='{"product_id": {{ product.id }}, "quantity": 1}' data-success-message="Added to cart">Add to cart</button>
+      {% endif %}
+    {% endif %}
+    {{ privacy_note('The store receives your order items and delivery area. Your phone number and street address go only to the delivery partner carrying your order.') }}
+  </div>
+</div>
+{% if related %}
+<div class="spacer"></div>
+<h2>More in {{ product.category_name }}</h2>
+<div class="spacer"></div>
+<div class="product-grid" data-region="related">
+  {% for p in related %}{% include "customer/_product_card.html" %}{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,61 @@
+{# Data footprint graph + lineage table. Expects `fp` (footprint dict) and `uid` (unique id prefix). #}
+{% macro status_badge(code, label=None) -%}
+<span class="badge fp-{{ code }}">{{ label or code.replace('_', ' ').title() }}</span>
+{%- endmacro %}
+
+{% macro lineage_view(fp, uid, filter_action, extra_params={}) %}
+<script type="application/json" id="{{ uid }}-data">{{ fp|tojson }}</script>
+<section class="card">
+  <div class="card-head wrap">
+    <div><h2>Data lineage</h2><div class="small muted">Built from {{ fp.summary.records }} records in {{ fp.summary.storage_locations }} storage locations for <span class="mono">{{ fp.customer.customer_ref }}</span></div></div>
+    <form class="row wrap" method="get" action="{{ filter_action }}">
+      {% for k, v in extra_params.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <label class="sr-only" for="{{ uid }}-cat">Data category</label>
+      <select class="select select-sm" id="{{ uid }}-cat" name="category" data-autosubmit>
+        <option value="">All categories</option>
+        {% for c in fp.filters.categories %}<option value="{{ c.code }}" {{ 'selected' if fp.applied.category == c.code }}>{{ c.label }}</option>{% endfor %}
+      </select>
+      <label class="sr-only" for="{{ uid }}-layer">Storage location</label>
+      <select class="select select-sm" id="{{ uid }}-layer" name="layer" data-autosubmit>
+        <option value="">All storage layers</option>
+        {% for l in fp.filters.layers %}<option value="{{ l.code }}" {{ 'selected' if fp.applied.layer == l.code }}>{{ l.label }}</option>{% endfor %}
+      </select>
+      {% if fp.applied.category or fp.applied.layer %}<a class="btn btn-sm btn-ghost" href="{{ filter_action }}{% if extra_params %}?{% for k, v in extra_params.items() %}{{ k }}={{ v }}{% endfor %}{% endif %}">Clear</a>{% endif %}
+    </form>
+  </div>
+  <div class="card-body">
+    <div class="legend fp-legend">
+      {% for s in fp.statuses %}<span>{{ status_badge(s.code, s.label) }}</span>{% endfor %}
+      <span class="muted xsmall">Edges: <i class="lg-key is-active"></i>permitted <i class="lg-key is-restricted"></i>restricted by consent <i class="lg-key is-unauthorised"></i>denied attempt</span>
+    </div>
+    <div class="lineage-wrap">
+      <div class="lineage-graph" data-lineage data-source="{{ uid }}-data" data-detail="{{ uid }}-detail"></div>
+      <aside class="lineage-detail" id="{{ uid }}-detail" aria-live="polite"><p class="small muted">Select a node or connection to see details.</p></aside>
+    </div>
+  </div>
+</section>
+<div class="spacer"></div>
+<section class="card">
+  <div class="card-head"><h2>Lineage map</h2><span class="small muted">{{ fp.lineage|length }} data locations</span></div>
+  <div class="table-wrap">
+    <table class="table table-compact small">
+      <thead><tr><th>Data category</th><th>Storage location</th><th>Purpose</th><th>Accessed by</th><th>Dashboard</th><th>Consent</th><th>Retention</th><th class="right">Records</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for r in fp.lineage if (not fp.applied.category or r.category == fp.applied.category) and (not fp.applied.layer or r.layer == fp.applied.layer) %}
+        <tr>
+          <td class="strong">{{ r.category_label }}</td>
+          <td>{{ r.location_name }}{% if r.note %}<div class="xsmall muted">{{ r.note }}</div>{% endif %}</td>
+          <td>{{ r.purpose_title or '—' }}<div class="xsmall muted">{{ (r.lawful_basis or '').replace('_', ' ') }}</div></td>
+          <td>{{ r.accessing_services|join(', ') or '—' }}</td>
+          <td>{{ r.dashboard or '—' }}</td>
+          <td><span class="badge plain {{ 'badge-ok' if r.consent_status == 'granted' else 'badge-warn' if r.consent_status in ('withdrawn', 'not_granted', 'restricted_minor') else '' }}">{{ r.consent_status.replace('_', ' ') }}</span></td>
+          <td class="xsmall">{{ r.retention or '—' }}</td>
+          <td class="num">{{ r.records }}</td>
+          <td>{{ status_badge(r.status, r.status_label) }}</td>
+        </tr>
+      {% else %}<tr><td colspan="9"><div class="empty small">No data locations match these filters.</div></td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endmacro %}

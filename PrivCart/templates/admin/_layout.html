@@ -1,0 +1,23 @@
+{% extends "_ops_layout.html" %}
+{% from "_macros.html" import brand, icon %}
+{% block ops_variant %}admin{% endblock %}
+{% block body_attrs %}data-live{% endblock %}
+{% block side_brand %}{{ brand('Admin console', url_for('admin.overview')) }}{% endblock %}
+{% block side_nav %}
+{% set ep = request.endpoint %}
+<nav class="side-nav" aria-label="Admin">
+  <div class="nav-title">Operations</div>
+  <a href="{{ url_for('admin.overview') }}" class="{{ 'is-active' if ep == 'admin.overview' }}">{{ icon('home') }}Overview</a>
+  <a href="{{ url_for('admin.users_page') }}" class="{{ 'is-active' if ep == 'admin.users_page' }}">{{ icon('users') }}Users</a>
+  <a href="{{ url_for('admin.businesses_page') }}" class="{{ 'is-active' if ep == 'admin.businesses_page' }}">{{ icon('store') }}Businesses</a>
+  <a href="{{ url_for('admin.partners_page') }}" class="{{ 'is-active' if ep == 'admin.partners_page' }}">{{ icon('truck') }}Delivery partners</a>
+  <a href="{{ url_for('admin.catalog_page') }}" class="{{ 'is-active' if ep == 'admin.catalog_page' }}">{{ icon('orders') }}Products &amp; orders</a>
+  <a href="{{ url_for('admin.activity_page') }}" class="{{ 'is-active' if ep == 'admin.activity_page' }}">{{ icon('activity') }}System activity</a>
+  <div class="nav-title">Privacy &amp; security</div>
+  <a href="{{ url_for('admin_privacy.consent_page') }}" class="{{ 'is-active' if ep == 'admin_privacy.consent_page' }}">{{ icon('check') }}Consent Monitoring</a>
+  <a href="{{ url_for('admin_privacy.footprint_page') }}" class="{{ 'is-active' if ep == 'admin_privacy.footprint_page' }}">{{ icon('layers') }}Data Footprint</a>
+  {% for slug, ico in [('automated-erasure', 'trash'), ('breach-detection', 'alert'), ('blast-radius', 'target'), ('security-audit-logs', 'file')] %}
+  <a href="{{ url_for('admin.planned_module', slug=slug) }}" class="{{ 'is-active' if request.view_args and request.view_args.get('slug') == slug }}">{{ icon(ico) }}{{ {'consent-monitoring': 'Consent Monitoring', 'data-footprint': 'Data Footprint', 'automated-erasure': 'Automated Erasure', 'breach-detection': 'Breach Detection', 'blast-radius': 'Blast-Radius Analysis', 'security-audit-logs': 'Security Audit Logs'}[slug] }}<span class="soon">SOON</span></a>
+  {% endfor %}
+</nav>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "customer/_layout.html" %}
+{% from "_macros.html" import status, progress %}
+{% block title %}Store{% endblock %}
+{% block body_attrs %}data-live{% endblock %}
+{% block content %}
+<div data-region="current-orders">
+{% if current_orders %}
+<section class="card card-pad stack-sm" aria-label="Orders in progress">
+  <div class="row-between"><h2>Orders in progress</h2><a class="small" href="{{ url_for('customer.orders_page') }}">All orders</a></div>
+  <div class="grid grid-3">
+    {% for o in current_orders %}
+    <a class="card card-pad stack-sm" href="{{ url_for('customer.order_detail', order_number=o.order_number) }}">
+      <div class="row-between"><span class="mono small">{{ o.order_number }}</span>{{ status(o.status, o.status_label) }}</div>
+      <div class="small muted">{{ o.business_name }} · {{ o.total_cents|money }}</div>
+      {{ progress(o.status) }}
+    </a>
+    {% endfor %}
+  </div>
+</section>
+<div class="spacer"></div>
+{% endif %}
+</div>
+
+{% if recommended and recommended.products %}
+<section class="stack-sm" data-region="recommended" aria-label="Recommended for you">
+  <div class="row-between"><div><h2>Recommended for you</h2><p class="small muted">Based on your {{ recommended.based_on_orders }} past order{{ '' if recommended.based_on_orders == 1 else 's' }}{% if recommended.used_preferences %} and your saved preferences{% endif %}.</p></div><a class="small" href="{{ url_for('customer.privacy_page') }}#permissions">Why am I seeing this?</a></div>
+  <div class="product-grid">{% for p in recommended.products[:5] %}{% include "customer/_product_card.html" %}{% endfor %}</div>
+</section>
+<div class="spacer"></div>
+{% elif not rec_enabled and not q and not category %}
+<div class="privacy-note rec-off"><span>Personalised recommendations are off. <a href="{{ url_for('customer.privacy_page') }}#permissions">Turn them on</a> to get suggestions based on your orders.</span></div>
+<div class="spacer"></div>
+{% endif %}
+
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{{ active_category.name if active_category else 'Fresh today' }}</span>
+    <h1>{% if q %}Results for “{{ q }}”{% elif active_category %}{{ active_category.name }}{% else %}Shop groceries{% endif %}</h1>
+    <p>{{ products|length }} product{{ '' if products|length == 1 else 's' }}{% if active_category and active_category.description %} · {{ active_category.description }}{% endif %}</p>
+  </div>
+  {% if q or category %}<a class="btn btn-sm" href="{{ url_for('customer.store') }}">Clear filters</a>{% endif %}
+</div>
+
+<nav class="chips" aria-label="Categories">
+  <a class="chip {{ 'is-active' if not category }}" href="{{ url_for('customer.store', q=q or None) }}">All</a>
+  {% for c in categories %}
+  <a class="chip {{ 'is-active' if category == c.slug }}" href="{{ url_for('customer.store', category=c.slug, q=q or None) }}">{{ c.name }} <span class="chip-n">{{ c.product_count }}</span></a>
+  {% endfor %}
+</nav>
+<div class="spacer"></div>
+
+<div data-region="products">
+{% if products %}
+<div class="product-grid">
+  {% for p in products %}{% include "customer/_product_card.html" %}{% endfor %}
+</div>
+{% else %}
+<div class="card empty">
+  <h3>No products found</h3>
+  <p>Try a different search or browse all categories.</p>
+</div>
+{% endif %}
+</div>
+{% endblock %}

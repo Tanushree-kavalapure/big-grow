@@ -1,0 +1,12 @@
+{% from "_macros.html" import status %}
+<section class="card table-wrap">
+  <table class="table">
+    <thead><tr><th>Order</th><th>Store</th><th>Area</th><th>Picked up</th><th>Delivered</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for d in history %}
+      <tr><td class="mono">{{ d.order_number }}</td><td class="small">{{ d.business_name }}</td><td class="small">{{ d.customer.city }} {{ d.customer.postal_code }}</td><td class="small nowrap">{{ d.picked_up_at|dt }}</td><td class="small nowrap">{{ d.delivered_at|dt }}</td><td>{{ status(d.status, d.status_label) }}</td></tr>
+    {% else %}<tr><td colspan="6"><div class="empty small">No completed deliveries yet.</div></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+<p class="xsmall muted">Customer contact details are removed from your history once a delivery is complete.</p>

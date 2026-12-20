@@ -1,0 +1,18 @@
+{% extends "_ops_layout.html" %}
+{% from "_macros.html" import brand, icon %}
+{% block body_attrs %}data-live{% endblock %}
+{% block side_brand %}
+{{ brand('Store console', url_for('business.overview')) }}
+<div class="org"><div class="org-name">{{ biz.business_name }}</div><div class="xsmall muted mono">{{ biz.business_code }}</div></div>
+{% endblock %}
+{% block side_nav %}
+{% set ep = request.endpoint %}
+<nav class="side-nav" aria-label="Store">
+  <a href="{{ url_for('business.overview') }}" class="{{ 'is-active' if ep == 'business.overview' }}">{{ icon('home') }}Overview</a>
+  <a href="{{ url_for('business.orders_page') }}" class="{{ 'is-active' if ep in ('business.orders_page', 'business.order_detail') }}">{{ icon('orders') }}Orders<span data-region="nav-new">{% if new_orders %}<span class="count">{{ new_orders }}</span>{% endif %}</span></a>
+  <a href="{{ url_for('business.inventory_page') }}" class="{{ 'is-active' if ep == 'business.inventory_page' }}">{{ icon('box') }}Inventory</a>
+  <a href="{{ url_for('business.categories_page') }}" class="{{ 'is-active' if ep == 'business.categories_page' }}">{{ icon('tag') }}Categories</a>
+  <a href="{{ url_for('business.analytics_page') }}" class="{{ 'is-active' if ep == 'business.analytics_page' }}">{{ icon('chart') }}Analytics</a>
+  <a href="{{ url_for('business.promotions_page') }}" class="{{ 'is-active' if ep == 'business.promotions_page' }}">{{ icon('tag') }}Promotions</a>
+</nav>
+{% endblock %}

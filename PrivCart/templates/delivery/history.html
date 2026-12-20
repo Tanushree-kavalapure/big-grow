@@ -1,0 +1,6 @@
+{% extends "delivery/_layout.html" %}
+{% block title %}Delivery history{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Delivery history</h1><p>{{ summary.completed }} completed deliveries</p></div><a class="btn btn-sm" href="{{ url_for('delivery.overview') }}">Back to deliveries</a></div>
+{% include "delivery/_history_table.html" %}
+{% endblock %}

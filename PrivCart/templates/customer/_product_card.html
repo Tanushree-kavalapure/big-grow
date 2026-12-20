@@ -1,0 +1,23 @@
+{% from "_macros.html" import tile, stock_badge %}
+<article class="product-card {{ 'is-out' if not p.purchasable }}">
+  <a href="{{ url_for('customer.product_detail', product_id=p.id) }}" tabindex="-1">{{ tile(p) }}</a>
+  <div class="body">
+    <a class="name" href="{{ url_for('customer.product_detail', product_id=p.id) }}">{{ p.name }}</a>
+    <span class="meta">{{ p.unit }} · {{ p.business_name }}</span>
+    <div class="foot">
+      <span class="price">{{ p.price_cents|money }}</span>
+      {% if not p.purchasable %}
+        {{ stock_badge(p.stock_state) }}
+      {% elif in_cart.get(p.id) %}
+        <div class="stepper" data-url="/api/cart/items/{{ p.id }}">
+          <button type="button" data-step="-1" aria-label="Decrease {{ p.name }}">&minus;</button>
+          <input type="number" min="0" max="{{ [p.stock, 50]|min }}" value="{{ in_cart[p.id] }}" aria-label="Quantity of {{ p.name }}">
+          <button type="button" data-step="1" aria-label="Increase {{ p.name }}">+</button>
+        </div>
+      {% else %}
+        <button class="btn btn-sm btn-primary" data-api data-method="POST" data-url="/api/cart/items" data-body='{"product_id": {{ p.id }}, "quantity": 1}' data-success-message="Added {{ p.name }} to cart">Add</button>
+      {% endif %}
+    </div>
+    {% if p.stock_state == 'low_stock' %}<span class="badge badge-warn plain">Only {{ p.stock }} left</span>{% endif %}
+  </div>
+</article>

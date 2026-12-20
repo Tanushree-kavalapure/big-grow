@@ -1,0 +1,21 @@
+{% extends "customer/_layout.html" %}
+{% block title %}Cart{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Your cart</h1><p>Review items and quantities before checkout.</p></div></div>
+<div data-region="cart">
+{% if cart['items'] %}
+<div class="split">
+  <div class="stack">{% with editable=true %}{% include "customer/_cart_lines.html" %}{% endwith %}</div>
+  <aside class="card card-pad stack sticky">
+    <h2>Summary</h2>
+    <div>{% include "customer/_summary.html" %}</div>
+    {% if cart.has_problems %}<div class="alert alert-warn small">Some items need attention before you can check out.</div>{% endif %}
+    <a class="btn btn-primary btn-lg btn-block {{ 'is-busy' if cart.has_problems }}" href="{{ url_for('customer.checkout_page') }}">Checkout</a>
+    <a class="btn btn-ghost btn-block" href="{{ url_for('customer.store') }}">Continue shopping</a>
+  </aside>
+</div>
+{% else %}
+<div class="card empty"><h3>Your cart is empty</h3><p>Browse the store to add groceries.</p><div class="spacer"></div><a class="btn btn-primary" href="{{ url_for('customer.store') }}">Start shopping</a></div>
+{% endif %}
+</div>
+{% endblock %}

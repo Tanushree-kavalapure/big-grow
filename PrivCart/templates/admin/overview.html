@@ -1,0 +1,16 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Admin{% endblock %}
+{% block heading %}Platform overview{% endblock %}
+{% block content %}
+<div data-region="overview" class="stack-lg">
+  <div class="grid grid-4">
+    <div class="card kpi"><div class="kpi-label">Users</div><div class="kpi-value">{{ stats.user_total }}</div><div class="kpi-sub">{{ stats.users.customer }} customers · {{ stats.inactive_users }} inactive</div></div>
+    <div class="card kpi"><div class="kpi-label">Businesses / partners</div><div class="kpi-value">{{ stats.users.business }} <span class="muted">/</span> {{ stats.users.delivery }}</div><div class="kpi-sub">{{ stats.products }} products listed</div></div>
+    <div class="card kpi"><div class="kpi-label">Active orders</div><div class="kpi-value">{{ stats.orders.active }}</div><div class="kpi-sub">{{ stats.orders.today }} placed today · {{ stats.unassigned_deliveries }} awaiting a partner</div></div>
+    <div class="card kpi"><div class="kpi-label">Delivered value</div><div class="kpi-value">{{ stats.orders.gmv_cents|money }}</div><div class="kpi-sub">{{ stats.orders.delivered }} delivered orders</div></div>
+  </div>
+  {% if stats.failed_logins_24h %}<div class="alert alert-warn small">{{ stats.failed_logins_24h }} failed sign-in attempt{{ '' if stats.failed_logins_24h == 1 else 's' }} in the last 24 hours. <a href="{{ url_for('admin.activity_page', action='auth.login_failed') }}">Review</a></div>{% endif %}
+  <section class="card"><div class="card-head"><h2>Latest orders</h2><a class="small" href="{{ url_for('admin.catalog_page') }}">All orders</a></div>{% include "admin/_orders.html" %}</section>
+  <section class="card"><div class="card-head"><h2>Recent system activity</h2><a class="small" href="{{ url_for('admin.activity_page') }}">Full log</a></div>{% include "admin/_events.html" %}</section>
+</div>
+{% endblock %}

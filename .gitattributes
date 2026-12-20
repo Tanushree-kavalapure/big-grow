@@ -1,0 +1,2 @@
+# Keep the imported dataset byte-for-byte (checksums and log parsing depend on it).
+PrivCart/datasets/** -text

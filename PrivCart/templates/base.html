@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{% block title %}{{ app_name }}{% endblock %} · {{ app_name }}</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body {% if current_user %}data-role="{{ current_user.role }}"{% endif %} {% block body_attrs %}{% endblock %}>
+  {% block body %}{% endblock %}
+  <div id="toasts" role="status" aria-live="polite"></div>
+  {% if current_user %}<script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}"></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
