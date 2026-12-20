@@ -238,7 +238,7 @@ def test_admin_controls_need_admin(customer, business, admin):
     for other in (customer, business):
         assert other.post(f"/api/admin/erasure/requests/{ref}/process").status_code == 403
         assert other.get("/api/admin/retention/policies").status_code == 403
-    assert "Erasure &amp; Retention" in admin.get("/admin/erasure").data.decode()
+    assert "Erasure Management" in admin.get("/admin/erasure").data.decode()
     assert admin.get(f"/admin/erasure/{ref}").status_code == 200
 
 

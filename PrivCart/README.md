@@ -3,37 +3,84 @@
 **Privacy-first grocery ecosystem** for the biggrow project.
 *Your Data. Your Consent. Your Control.*
 
-PrivCart connects customers, neighbourhood stores and delivery partners through
-one Flask backend. Each party sees only the personal data it needs to do its
-job. This is the core application (Phases 1–4); later branches add the privacy
-and security engines on top of it.
+PrivCart connects customers, neighbourhood stores, delivery partners and an Admin/Security console through one Flask backend. Every party sees only the personal data it needs. Consent controls what optional processing happens, and customers can trace where their data lives and have it erased with a verified certificate. Security teams can detect, contain and analyse breaches.
 
-## What's included
+| Phase | Module | Where |
+|---|---|---|
+| 1–4 | Core grocery app: auth, RBAC, customer / business / delivery dashboards, real-time orders | `modules/`, `dashboards/` |
+| 5 | Consent Management Engine: granular purposes, server-side enforcement, hash-chained history | `modules/consent.py` |
+| 6 | Data Footprint & Lineage: discovery across every storage location, interactive graph | `modules/footprint.py` |
+| — | Imported dataset (CodeBharat PS6 shop: 5,736 real records) | `database/dataset_import.py` |
+| 7 | Automated Erasure Engine: per-location tasks, verification, retries, processors | `modules/erasure_engine.py` |
+| 8 | Erasure certificates (PDF) and retention policies with scheduled checks | `modules/certificates.py`, `modules/retention.py` |
+| 9 | Breach Detection Engine: detectors, alerts, incidents, containment, simulation | `modules/breach.py` |
+| 10 | Blast-Radius Visualizer and incident report drafts | `modules/blast_radius.py` |
+| 11 | Unified Admin/Security Dashboard (8 sections, searchable tamper-evident audit logs) | `modules/admin_dashboard.py`, `dashboards/admin/` |
+| 12 | Full-system integration tests across all four dashboards | `tests/test_full_system.py` |
 
-| Area | Features |
-|---|---|
-| **Foundation** | Flask app factory, SQLite schema (15 core tables plus order history), session auth with Werkzeug password hashing, four roles with separate permissions, CSRF protection, security headers, structured audit log |
-| **Customer** | Registration, login, store with categories and search, product details, cart with live totals, checkout with saved addresses, order IDs (`PC-YYMMDD-XXXXXX`), current and past orders, live tracking timeline, profile, addresses, password change, Privacy Centre foundation |
-| **Business** | Overview KPIs, incoming orders (accept, reject, prepare, mark ready), order details with minimal customer data, inventory (add/edit products, stock, prices, availability), categories, analytics (daily orders, revenue, popular products, inventory status) |
-| **Delivery** | Online/offline toggle, automatic assignment, accept/decline, open pool with claim, pickup → out for delivery → delivered, delivery history with timestamps |
-| **Admin** | Platform KPIs, user management (activate/deactivate), businesses, delivery partners, products and orders, system activity, and placeholder navigation for future modules |
-| **Real time** | Flask-SocketIO pushes order and delivery events to the right rooms; pages refresh the affected sections in place, and fall back to polling if the socket drops |
+## Installation
 
-## Quick start
+Requires **Python 3.10+** (developed on 3.14). No database server: SQLite is built into Python.
+
+```bash
+git clone <repository-url> big-grow
+cd big-grow/PrivCart
+python -m venv .venv
+# Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Dependencies are Flask, Flask-SocketIO, simple-websocket, Werkzeug and pytest. The Socket.IO browser client is vendored in `static/js/vendor/`, so the UI works offline. PDFs are produced by a built-in writer (`modules/pdf.py`) with no extra packages.
+
+## Configuration
+
+Settings live in `config.py` (`development`, `testing`, `production`). Choose one with `PRIVCART_ENV`; environment variables override individual values:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PRIVCART_ENV` | `development` | `development`, `testing` or `production` (secure cookies, no demo seed or demo panel) |
+| `PRIVCART_SECRET_KEY` | random, saved to `instance/secret_key` | Session signing and the erasure suppression-list HMAC. **Set it in production and keep it stable.** |
+| `PRIVCART_DATABASE` | `instance/privcart.db` | SQLite file |
+| `PRIVCART_SECURE_COOKIES` | `0` | `1` to send cookies over HTTPS only |
+| `PRIVCART_DATASET_DIR` | `datasets/` | Location of the PS6 dataset |
+| `PRIVCART_AUTO_IMPORT_DATASET` | `1` | Import the dataset automatically on first start |
+| `PRIVCART_BACKGROUND_JOBS` | `1` | In-process worker: erasure queue, processor confirmations, breach detection, retention |
+| `PRIVCART_ERASURE_WORKER_INTERVAL` | `30` | Seconds between worker runs |
+| `PRIVCART_RETENTION_INTERVAL` | `3600` | Seconds between scheduled retention checks |
+| `PRIVCART_PROCESSOR_ACK_DELAY` | `60` | Seconds before the simulated processors confirm deletion |
+| `PORT` | `5000` | Port for `python app.py` |
+
+Detection thresholds are in `Config.BREACH_RULES` (see the Phase 9 section), and erasure retry limits are in `ERASURE_RETRY_AFTER_SECONDS` / `ERASURE_MAX_ATTEMPTS`.
+
+## Database initialisation
+
+On first start the app:
+
+1. creates the schema (`database/schema.sql`);
+2. loads reference data (consent purposes, storage inventory, data lineage, retention policies);
+3. seeds the demo accounts and history;
+4. imports the PS6 dataset.
+
+Existing databases from any earlier phase are **upgraded in place**: new tables and columns are added and existing records are kept.
+
+```bash
+flask --app app init-db                 # create/upgrade, seed if empty
+flask --app app init-db --reset         # delete and recreate with demo data
+flask --app app init-db --reset --no-seed
+flask --app app import-dataset          # (re)import datasets/ (idempotent; erased people are never re-imported)
+flask --app app set-password user_402   # give an imported customer a password so they can sign in
+flask --app app process-erasures        # run the erasure worker once
+flask --app app run-retention [--dry-run]
+```
+
+## Starting the application
 
 ```bash
 cd PrivCart
-python -m pip install -r requirements.txt
-python app.py                      # http://127.0.0.1:5000
+python app.py                   # http://127.0.0.1:5000 (Socket.IO + background jobs)
 ```
 
-The database (`instance/privcart.db`) is created and seeded on first run.
-To reset it:
-
-```bash
-flask --app app init-db --reset          # recreate with demo data
-flask --app app init-db --reset --no-seed
-```
+`python app.py` runs the Socket.IO development server with the background worker. For production, run behind a reverse proxy over HTTPS with `PRIVCART_ENV=production` and a fixed `PRIVCART_SECRET_KEY`. Either keep `PRIVCART_BACKGROUND_JOBS=1` on a single process, or set it to `0` and schedule `process-erasures` and `run-retention` with cron.
 
 ### Demo accounts (local development only)
 
@@ -47,18 +94,32 @@ flask --app app init-db --reset --no-seed
 | Delivery | `meena@privcart.local` | `Delivery@123` |
 | Admin | `admin@privcart.local` | `Admin@1234` |
 
-Set `PRIVCART_ENV=production` to turn off demo seeding and the demo-account
-panel, and to require secure cookies.
+Imported customers (e.g. `user_402`, Ananya Kulkarni) have no password until you set one with `set-password`.
 
-### Try the full workflow
+### Try the whole ecosystem
 
-Open three browser profiles (or one normal and two private windows):
+1. **Customer:** register (or use Priya), set permissions in the Privacy Centre, shop, check out.
+2. **Business** (Green Basket): accept, prepare and mark ready. Optionally send a promotion; only opted-in customers receive it.
+3. **Delivery** (Ravi): accept, pick up, deliver. The customer sees each step live, with an ETA if location sharing is on.
+4. **Customer:** withdraw a permission and watch the matching feature stop. Then **Delete My Data**, keep the tracking link, and download the certificate when erasure is verified.
+5. **Admin:** the dashboard at `/admin/` shows all of this. Run a breach simulation in Breach Monitoring, open its incident to see the blast radius, and search the Audit Logs.
 
-1. **Customer** (Priya): add items, check out, open the order page.
-2. **Business** (Green Basket): the order appears instantly. Accept it, start preparing, then mark it ready.
-3. **Delivery** (Ravi): the assignment appears. Accept, confirm pickup, start delivery, mark delivered.
+## Admin/Security Dashboard (Phase 11)
 
-The customer's tracking timeline updates at every step without a reload.
+`/admin/` is one dashboard with eight sections. Each shows live figures from the database and links to its full page:
+
+| Section | Page | What it shows and does |
+|---|---|---|
+| 1. System overview | `/admin/` | Active users (15 min / 24 h), customers, businesses, partners, orders by state, requests, imported records |
+| 2. Consent monitoring | `/admin/consent` | Grants, withdrawals and never-set per purpose; customer lookup; hash-chained history |
+| 3. Data footprint | `/admin/footprint` | Storage locations, distribution, categories, access relationships; lineage graph per customer |
+| 4. Erasure management | `/admin/erasure` | Requests, task progress, failed operations with retry, process now, certificates |
+| 5. Retention management | `/admin/retention` | Policies (edit period, on/off), records eligible now, next expiry, dry runs, scheduled runs |
+| 6. Breach monitoring | `/admin/security` | Alerts by severity and outcome, incidents, active blocks, rules, simulations |
+| 7. Blast-radius analysis | `/admin/blast-radius` | Incidents with affected customers, exposed fields, services; each opens its graph and reports |
+| 8. Audit logs | `/admin/audit` | Search across general, security, consent and erasure trails by text, role, outcome, dates and simulation; chain verification; CSV export |
+
+Customers appear in admin views only by internal reference (`CUS-…`); staff are shown by email. APIs: `GET /api/admin/dashboard`, `/api/admin/blast-radius`, `/api/admin/audit?q=&source=&role=&outcome=&from=&to=&simulated=`.
 
 ## Consent management (Phase 5)
 
@@ -360,18 +421,39 @@ PrivCart/
 
 ```bash
 cd PrivCart
-python -m pytest
+python -m pytest          # 138 tests
 ```
 
-The suite (128 tests) covers breach detection, containment, simulation, blast radius, reports, the erasure engine, partial failures and retries, processors, certificates, retention, the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
-credentials, CSRF, role restrictions and ownership checks, catalogue, cart,
-checkout and stock, business order handling and inventory, delivery
-assignment, decline, claim and status flow, data minimisation for businesses
-and partners, admin pages, and a full end-to-end lifecycle that checks each
-Socket.IO event reaches the right customer, business and partner, and no one
-else.
+| Area | Files |
+|---|---|
+| Core app, roles, dashboards, real-time lifecycle | `test_auth`, `test_customer`, `test_business`, `test_delivery`, `test_integration` |
+| Consent, footprint, dataset import | `test_consent`, `test_footprint`, `test_dataset_import` |
+| Erasure requests, engine, certificates, retention | `test_erasure`, `test_erasure_engine`, `test_retention` |
+| Breach detection, containment, simulation, blast radius, reports | `test_breach` |
+| Whole system | `test_full_system` |
 
-## Not yet implemented (later branches)
+`test_full_system` covers:
+- one continuous journey: HTML registration → order → store → rider → live tracking → consent withdrawal → promotion suppression → breach detection, containment and blast radius → erasure with processor confirmation and certificate → scheduled retention → audit search
+- an RBAC matrix that calls **every API route** as every other role and as an anonymous user
+- a navigation crawl of every dashboard
+- dashboard figures checked against direct database counts
+- checks that admin views never show customer contact details
 
-The Unified Admin/Security Dashboard. The navigation entries and placeholder pages for
-these already exist.
+Dataset tests are skipped if `datasets/` is absent.
+
+## Known limitations and unresolved issues
+
+- **Simulated external services.** MapRoute (maps), MailBridge (email) and the processor deletion confirmations are simulated. The completion email is recorded as an event, not sent.
+- **Reports are drafts.** Customer breach notices and regulator reports are generated for review, never sent automatically.
+- **Retention acts automatically.** With background jobs on, eligible data is deleted or anonymised about an hour after start-up. On the imported dataset this already includes the 2026-10-31 users backup and app.log lines older than 90 days. Review or switch off policies in Retention Management first, or set `PRIVCART_BACKGROUND_JOBS=0`.
+- **Single-process background worker.** Jobs run in a thread inside the web process. With several processes, disable it and use cron.
+- **SQLite.** This suits a single node; concurrent writers are serialised. Moving to PostgreSQL would need the SQLite-specific SQL reviewed (JSON functions, triggers, partial indexes).
+- **Request log growth.** `security_request_log` has no retention policy yet.
+- **Rate limiting uses the database.** Fine at this scale; heavy traffic needs an in-memory store.
+- **Client IP.** Breach detection trusts `X-Forwarded-For`. Behind a proxy, configure it to set the header itself so clients cannot spoof it.
+- **Admin bulk views.** Listing all users through `/api/admin/users` raises a bulk-export alert (never an automatic block for admins). Mark it a false positive if legitimate.
+- **Children's data.** Optional processing is blocked for under-18s (from date of birth). Verifiable parental consent is not implemented.
+- **Erased accounts leave an anonymous stub.** Internal customer ID, account ID, anonymised orders and consent history remain for tax and accountability.
+- **Imported orders** have no store, so they appear only in the customer's history, not in any store dashboard.
+- **Sessions are signed cookies**, so they can't be listed. Revocation works by comparing the sign-in time to a revocation timestamp.
+- **Accessibility and browser support** were checked manually in Chrome; there is no formal WCAG audit yet.

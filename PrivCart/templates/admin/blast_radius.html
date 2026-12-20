@@ -1,0 +1,21 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Blast-Radius Analysis{% endblock %}
+{% block heading %}Blast-Radius Analysis{% endblock %}
+{% block content %}
+<nav class="tabs" aria-label="Event source">
+  {% for key, text in [('real', 'Real incidents'), ('simulated', 'Simulations'), ('all', 'All')] %}<a href="{{ url_for('admin.blast_radius_page', view=key) }}" class="{{ 'is-active' if view == key }}">{{ text }}</a>{% endfor %}
+</nav>
+<section class="card" data-region="blast">
+  <div class="table-wrap"><table class="table table-compact small">
+    <thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th class="right">Customers affected</th><th class="right">Targeted, protected</th><th>Exposed fields</th><th>Services</th><th>Storage</th><th>Opened</th></tr></thead>
+    <tbody>{% for b in rows %}
+      <tr><td><a class="mono" href="{{ url_for('admin_security.incident_page', ref=b.incident_ref) }}">{{ b.incident_ref }}</a>{% if b.is_simulated %} <span class="badge sim-badge plain">SIMULATION</span>{% endif %}<div class="xsmall muted">{{ b.title }}</div></td>
+        <td><span class="badge sev-{{ b.severity }}">{{ b.severity }}</span></td><td>{{ b.status }}</td>
+        <td class="num {{ 'text-bad' if b.affected_customers }}">{{ b.affected_customers }}</td><td class="num">{{ b.attempted_customers }}</td>
+        <td class="mono xsmall">{{ b.exposed_fields|join(', ') or '—' }}</td><td class="xsmall">{{ b.services|join(', ') or '—' }}</td><td class="xsmall">{{ b.storage_locations|join(', ') or '—' }}</td><td class="nowrap">{{ b.opened_at|dt }}</td></tr>
+    {% else %}<tr><td colspan="9"><div class="empty small">{{ 'No real incidents recorded.' if view == 'real' else 'No incidents.' }} Run a simulation from Breach Monitoring to see an example.</div></td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<div class="spacer"></div>
+<p class="small muted">Open an incident to see its interactive blast-radius graph, timeline, containment actions and downloadable reports.</p>
+{% endblock %}

@@ -566,3 +566,9 @@ fieldset[disabled] .chip-check { opacity: .55; cursor: not-allowed; }
 .tl-alert { background: var(--warn-soft); color: var(--warn); }
 .tl-containment { background: var(--ok-soft); color: var(--ok); }
 .tl-incident, .tl-activity { background: var(--neutral-soft); color: var(--ink-2); }
+.audit-security { background: var(--bad-soft); color: var(--bad); }
+.audit-consent { background: var(--ok-soft); color: var(--ok); }
+.audit-erasure { background: var(--warn-soft); color: var(--warn); }
+.audit-audit { background: var(--neutral-soft); color: var(--ink-2); }
+.audit-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 900px) { .audit-filters { grid-template-columns: 1fr; } }

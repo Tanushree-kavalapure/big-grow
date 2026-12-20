@@ -1,0 +1,45 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Audit Logs{% endblock %}
+{% block heading %}Audit Logs{% endblock %}
+{% block top_actions %}<a class="btn btn-sm" href="{{ url_for('admin.audit_export') }}?{{ request.query_string.decode() }}">Export CSV</a>{% endblock %}
+{% block content %}
+<div class="grid grid-3">
+  <div class="card kpi"><div class="kpi-label">Consent chain</div><div class="kpi-value small-kpi">{% if chains.consent_chain.valid %}<span class="text-ok">Verified</span>{% else %}<span class="text-bad">Broken at #{{ chains.consent_chain.broken_at }}</span>{% endif %}</div><div class="kpi-sub">{{ chains.consent_chain.entries }} SHA-256 linked entries</div></div>
+  <div class="card kpi"><div class="kpi-label">Security chain</div><div class="kpi-value small-kpi">{% if chains.security_chain.valid %}<span class="text-ok">Verified</span>{% else %}<span class="text-bad">Broken at #{{ chains.security_chain.broken_at }}</span>{% endif %}</div><div class="kpi-sub">{{ chains.security_chain.entries }} SHA-256 linked entries</div></div>
+  <div class="card kpi"><div class="kpi-label">Matching events</div><div class="kpi-value">{{ result.total }}</div><div class="kpi-sub">across selected trails</div></div>
+</div>
+<div class="spacer"></div>
+<form class="card card-pad" method="get" action="{{ url_for('admin.audit_page') }}">
+  <div class="form-grid audit-filters">
+    <div class="field full"><label for="aq">Search</label><input class="input" id="aq" name="q" value="{{ args.get('q', '') }}" placeholder="Event, reference (ER-…, INC-…, CUS-…), entity or detail"></div>
+    <div class="field"><span class="label">Trails</span><div class="chips wrap">{% for code, label in result.sources.items() %}<label class="chip chip-check"><input type="checkbox" name="source" value="{{ code }}" {{ 'checked' if not selected or code in selected }}> {{ label }}</label>{% endfor %}</div></div>
+    <div class="field"><label for="arole">Actor role</label><select class="select" id="arole" name="role"><option value="">Any</option>{% for r in ['customer', 'business', 'delivery', 'admin', 'system', 'legacy_staff'] %}<option value="{{ r }}" {{ 'selected' if args.get('role') == r }}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="aout">Outcome</label><select class="select" id="aout" name="outcome"><option value="">Any</option>{% for o in ['success', 'failure', 'denied'] %}<option value="{{ o }}" {{ 'selected' if args.get('outcome') == o }}>{{ o }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="asim">Simulation</label><select class="select" id="asim" name="simulated"><option value="all">Include</option><option value="0" {{ 'selected' if args.get('simulated') == '0' }}>Real only</option><option value="1" {{ 'selected' if args.get('simulated') == '1' }}>Simulations only</option></select></div>
+    <div class="field"><label for="afrom">From</label><input class="input" id="afrom" type="date" name="from" value="{{ args.get('from', '') }}"></div>
+    <div class="field"><label for="ato">To</label><input class="input" id="ato" type="date" name="to" value="{{ args.get('to', '') }}"></div>
+  </div>
+  <div class="spacer"></div>
+  <div class="row"><button class="btn btn-primary" type="submit">Search</button><a class="btn btn-ghost" href="{{ url_for('admin.audit_page') }}">Reset</a></div>
+</form>
+<div class="spacer"></div>
+<section class="card">
+  <div class="table-wrap"><table class="table table-compact small">
+    <thead><tr><th>Time</th><th>Trail</th><th>Event</th><th>Entity</th><th>Actor</th><th>Outcome</th><th>Details</th><th>Hash</th></tr></thead>
+    <tbody>{% for r in result.rows %}
+      <tr><td class="nowrap">{{ r.created_at|dt }}</td><td><span class="badge plain audit-{{ r.source }}">{{ r.source }}</span>{% if r.is_simulated %} <span class="badge sim-badge plain">SIM</span>{% endif %}</td>
+        <td class="mono">{{ r.event }}</td><td class="mono xsmall">{{ r.entity_type or '' }}{% if r.entity_ref %}:{{ r.entity_ref[:28] }}{% endif %}</td>
+        <td class="xsmall">{{ r.actor }}<div class="muted">{{ r.actor_role or '' }}</div></td>
+        <td><span class="badge {{ 'badge-ok' if r.outcome == 'success' else 'badge-bad' if r.outcome == 'denied' else 'badge-warn' }}">{{ r.outcome }}</span></td>
+        <td class="mono xsmall muted">{% for k, v in r.details.items() %}{{ k }}={{ v }}{{ ' ' if not loop.last }}{% endfor %}</td>
+        <td class="mono xsmall muted">{{ (r.hash[:10] ~ '…') if r.hash else '' }}</td></tr>
+    {% else %}<tr><td colspan="8"><div class="empty small">No matching events.</div></td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="card-foot row-between small">
+    <span class="muted">Page {{ page }} · {{ result.rows|length }} of {{ result.total }}</span>
+    <span class="row">{% set qs = request.query_string.decode()|replace('page=' ~ page, '')|trim('&') %}
+      {% if page > 1 %}<a class="btn btn-sm" href="?{{ qs }}{{ '&' if qs }}page={{ page - 1 }}">Previous</a>{% endif %}
+      {% if page * 50 < result.total %}<a class="btn btn-sm" href="?{{ qs }}{{ '&' if qs }}page={{ page + 1 }}">Next</a>{% endif %}</span>
+  </div>
+</section>
+{% endblock %}

@@ -1,16 +1,94 @@
 {% extends "admin/_layout.html" %}
-{% block title %}Admin{% endblock %}
-{% block heading %}Platform overview{% endblock %}
+{% block title %}Admin & Security{% endblock %}
+{% block heading %}Admin &amp; Security Dashboard{% endblock %}
 {% block content %}
+{% set sys = d.system %}
 <div data-region="overview" class="stack-lg">
-  <div class="grid grid-4">
-    <div class="card kpi"><div class="kpi-label">Users</div><div class="kpi-value">{{ stats.user_total }}</div><div class="kpi-sub">{{ stats.users.customer }} customers · {{ stats.inactive_users }} inactive</div></div>
-    <div class="card kpi"><div class="kpi-label">Businesses / partners</div><div class="kpi-value">{{ stats.users.business }} <span class="muted">/</span> {{ stats.users.delivery }}</div><div class="kpi-sub">{{ stats.products }} products listed</div></div>
-    <div class="card kpi"><div class="kpi-label">Active orders</div><div class="kpi-value">{{ stats.orders.active }}</div><div class="kpi-sub">{{ stats.orders.today }} placed today · {{ stats.unassigned_deliveries }} awaiting a partner</div></div>
-    <div class="card kpi"><div class="kpi-label">Delivered value</div><div class="kpi-value">{{ stats.orders.gmv_cents|money }}</div><div class="kpi-sub">{{ stats.orders.delivered }} delivered orders</div></div>
+  <section class="stack" id="system">
+    <div class="row-between"><h2>1 · System overview</h2><a class="small" href="{{ url_for('admin.activity_page') }}">System activity</a></div>
+    <div class="grid grid-4">
+      <div class="card kpi"><div class="kpi-label">Active users</div><div class="kpi-value">{{ sys.active_users_15m }}</div><div class="kpi-sub">last 15 min · {{ sys.active_users_24h }} in 24h · {{ sys.requests_24h }} requests</div></div>
+      <div class="card kpi"><div class="kpi-label">Customers</div><div class="kpi-value">{{ sys.customers }}</div><div class="kpi-sub">{{ sys.inactive_accounts }} closed or inactive accounts · {{ sys.imported_records }} imported records</div></div>
+      <div class="card kpi"><div class="kpi-label">Businesses / partners</div><div class="kpi-value">{{ sys.businesses }} <span class="muted">/</span> {{ sys.delivery_partners }}</div><div class="kpi-sub">{{ sys.partners_online }} partners online · {{ sys.products }} products</div></div>
+      <div class="card kpi"><div class="kpi-label">Orders</div><div class="kpi-value">{{ sys.orders_active }} <span class="muted small">active</span></div><div class="kpi-sub">{{ sys.orders_total }} total · {{ sys.orders_today }} today · {{ sys.deliveries_unassigned }} awaiting partner</div></div>
+    </div>
+  </section>
+
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-head"><h2>2 · Consent monitoring</h2><a class="small" href="{{ url_for('admin_privacy.consent_page') }}">Open</a></div>
+      <div class="card-body stack-sm">
+        <div class="row-between small"><span>Active permissions</span><span class="strong num">{{ d.consent.active_permissions }}</span></div>
+        <div class="row-between small"><span>Withdrawn</span><span class="strong num">{{ d.consent.withdrawn_permissions }}</span></div>
+        <div class="row-between small"><span>Changes ({{ d.consent.days }} days)</span><span class="num">{{ d.consent.grants }} grants · {{ d.consent.withdrawals }} withdrawals</span></div>
+        {% for p in d.consent.by_purpose %}{% set total = (p.granted + p.withdrawn + p.not_set) or 1 %}
+        <div class="stack-sm"><div class="row-between xsmall"><span>{{ p.title }}</span><span class="muted">{{ p.granted }}/{{ p.withdrawn }}/{{ p.not_set }}</span></div>
+          <div class="stack-bar"><span class="c-ok" data-width="{{ p.granted * 100 / total }}"></span><span class="c-warn" data-width="{{ p.withdrawn * 100 / total }}"></span><span class="c-muted" data-width="{{ p.not_set * 100 / total }}"></span></div></div>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>3 · Data footprint</h2><a class="small" href="{{ url_for('admin_privacy.footprint_page') }}">Open</a></div>
+      <div class="card-body stack-sm">
+        <div class="row-between small"><span>Storage locations holding data</span><span class="strong num">{{ d.footprint.locations_with_data }} / {{ d.footprint.storage_locations }}</span></div>
+        <div class="row-between small"><span>Services and processors</span><span class="num">{{ d.footprint.services }}</span></div>
+        <div class="row-between small"><span>Customer-linked records</span><span class="num">{{ d.footprint.records }}</span></div>
+        <div class="row-between small"><span>Data categories</span><span class="num">{{ d.footprint.categories }}</span></div>
+        <div class="row-between small"><span>Access relationships · denied</span><span class="num">{{ d.footprint.access_relationships }} · {% if d.footprint.denied_access %}<span class="badge badge-bad plain">{{ d.footprint.denied_access }}</span>{% else %}0{% endif %}</span></div>
+        <p class="xsmall muted">Trace any customer by internal ID to see the lineage graph.</p>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>4 · Erasure management</h2><a class="small" href="{{ url_for('admin_erasure.overview') }}">Open</a></div>
+      <div class="card-body stack-sm">
+        <div class="row-between small"><span>Pending / processing</span><span class="strong num">{{ d.erasure.pending }} / {{ d.erasure.processing }}</span></div>
+        <div class="row-between small"><span>Awaiting processors</span><span class="num">{{ d.erasure.awaiting_third_party }}</span></div>
+        <div class="row-between small"><span>Failed requests · failed tasks</span><span class="num {{ 'text-bad' if d.erasure.failed }}">{{ d.erasure.failed }} · {{ d.erasure.failed_tasks }}</span></div>
+        <div class="row-between small"><span>Completed · certificates</span><span class="num">{{ d.erasure.completed }} · {{ d.erasure.certificates }}</span></div>
+        {% for c in d.erasure.latest_certificates %}<div class="xsmall"><a class="mono" href="{{ url_for('admin_erasure.certificate_pdf', certificate_id=c.certificate_id) }}">{{ c.certificate_id }}</a> · {{ c.customer_code }} · {{ c.issued_at|dt }}</div>{% endfor %}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>5 · Retention management</h2><a class="small" href="{{ url_for('admin_erasure.retention_page') }}">Open</a></div>
+      <div class="card-body stack-sm">
+        <div class="row-between small"><span>Active policies</span><span class="strong num">{{ d.retention.active }} / {{ d.retention.policies }}</span></div>
+        <div class="row-between small"><span>Records eligible now</span><span class="num {{ 'text-bad' if d.retention.eligible_now }}">{{ d.retention.eligible_now }}</span></div>
+        <div class="row-between small"><span>Next scheduled expiry</span><span class="num">{{ d.retention.next_expiry|dt('date') if d.retention.next_expiry else '—' }}</span></div>
+        <div class="row-between small"><span>Last run</span><span class="num">{% if d.retention.last_run %}{{ d.retention.last_run.ran_at|dt }} · {{ d.retention.last_run.policy_code }}{% else %}never{% endif %}</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>6 · Breach monitoring</h2><a class="small" href="{{ url_for('admin_security.overview') }}">Open</a></div>
+      <div class="card-body stack-sm">
+        <div class="row-between small"><span>Open alerts · high/critical</span><span class="strong num {{ 'text-bad' if d.breach.critical }}">{{ d.breach.open_alerts }} · {{ d.breach.critical }}</span></div>
+        <div class="row-between small"><span>Open incidents</span><span class="num">{{ d.breach.open_incidents }}</span></div>
+        <div class="row-between small"><span>Active blocks</span><span class="num">{{ d.breach.active_blocks }}</span></div>
+        <div class="row-between small"><span>Refused requests (24h)</span><span class="num">{{ d.breach.denied_24h }}</span></div>
+        <div class="row-between small"><span>Simulation alerts (kept separate)</span><span class="num">{{ d.breach.simulated_alerts }}</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>7 · Blast-radius analysis</h2><a class="small" href="{{ url_for('admin.blast_radius_page') }}">Open</a></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <thead><tr><th>Incident</th><th>Status</th><th class="right">Affected</th><th>Exposed fields</th></tr></thead>
+        <tbody>{% for b in d.blast %}<tr><td><a class="mono" href="{{ url_for('admin_security.incident_page', ref=b.incident_ref) }}">{{ b.incident_ref }}</a>{% if b.is_simulated %} <span class="badge sim-badge plain">SIM</span>{% endif %}</td><td>{{ b.status }}</td><td class="num">{{ b.affected_customers }}</td><td class="mono xsmall">{{ b.exposed_fields|join(', ') or '—' }}</td></tr>
+        {% else %}<tr><td colspan="4"><div class="empty small">No incidents.</div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>8 · Audit logs</h2><a class="small" href="{{ url_for('admin.audit_page') }}">Search</a></div>
+      <div class="card-body stack-sm">
+        <div class="row-between small"><span>Consent history chain</span>{% if d.audit.consent_chain.valid %}<span class="badge badge-ok plain">Verified · {{ d.audit.consent_chain.entries }}</span>{% else %}<span class="badge badge-bad plain">Broken at #{{ d.audit.consent_chain.broken_at }}</span>{% endif %}</div>
+        <div class="row-between small"><span>Security audit chain</span>{% if d.audit.security_chain.valid %}<span class="badge badge-ok plain">Verified · {{ d.audit.security_chain.entries }}</span>{% else %}<span class="badge badge-bad plain">Broken at #{{ d.audit.security_chain.broken_at }}</span>{% endif %}</div>
+        <div class="row-between small"><span>Audit events</span><span class="num">{{ d.audit.audit_events }}</span></div>
+        <div class="row-between small"><span>Failed / denied (24h)</span><span class="num">{{ d.audit.denied_24h }}</span></div>
+      </div>
+    </section>
   </div>
-  {% if stats.failed_logins_24h %}<div class="alert alert-warn small">{{ stats.failed_logins_24h }} failed sign-in attempt{{ '' if stats.failed_logins_24h == 1 else 's' }} in the last 24 hours. <a href="{{ url_for('admin.activity_page', action='auth.login_failed') }}">Review</a></div>{% endif %}
-  <section class="card"><div class="card-head"><h2>Latest orders</h2><a class="small" href="{{ url_for('admin.catalog_page') }}">All orders</a></div>{% include "admin/_orders.html" %}</section>
-  <section class="card"><div class="card-head"><h2>Recent system activity</h2><a class="small" href="{{ url_for('admin.activity_page') }}">Full log</a></div>{% include "admin/_events.html" %}</section>
+
+  <div class="grid grid-2">
+    <section class="card"><div class="card-head"><h2>Latest orders</h2><a class="small" href="{{ url_for('admin.catalog_page') }}">All orders</a></div>{% include "admin/_orders.html" %}</section>
+    <section class="card"><div class="card-head"><h2>Recent activity</h2><a class="small" href="{{ url_for('admin.audit_page') }}">Audit logs</a></div>{% include "admin/_events.html" %}</section>
+  </div>
 </div>
 {% endblock %}

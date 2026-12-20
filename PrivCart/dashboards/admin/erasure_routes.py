@@ -43,8 +43,15 @@ def _stats():
 @bp.route("/admin/erasure")
 def overview():
     return render_template("admin/erasure.html", stats=_stats(), queue=erasure.admin_queue(),
-                           failed=_failed_tasks(), certs=certificates.list_certificates(20),
-                           policies=retention.list_policies(), runs=retention.recent_runs(15))
+                           failed=_failed_tasks(), certs=certificates.list_certificates(20))
+
+
+@bp.route("/admin/retention")
+def retention_page():
+    from flask import current_app
+    return render_template("admin/retention.html", policies=retention.list_policies(), runs=retention.recent_runs(30),
+                           interval=current_app.config.get("RETENTION_CHECK_INTERVAL_SECONDS"),
+                           scheduler=current_app.config.get("BACKGROUND_JOBS"))
 
 
 @bp.route("/admin/erasure/<ref>")
