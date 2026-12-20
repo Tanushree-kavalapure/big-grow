@@ -1,0 +1,18 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Delivery partners{% endblock %}
+{% block heading %}Delivery partners{% endblock %}
+{% block content %}
+<section class="card" data-region="partners"><div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Partner</th><th>Vehicle</th><th>Availability</th><th class="right">Active</th><th class="right">Completed</th><th>Account</th></tr></thead>
+    <tbody>
+    {% for p in partners %}
+      <tr><td><div class="strong">{{ p.full_name }}</div><div class="xsmall muted mono">{{ p.partner_code }}</div></td><td class="small">{{ p.vehicle_type.capitalize() }} <span class="mono xsmall muted">{{ p.vehicle_number or '' }}</span></td>
+        <td>{% if p.is_available %}<span class="badge badge-ok">Online</span>{% else %}<span class="badge">Offline</span>{% endif %}</td>
+        <td class="num">{{ p.active_count }}</td><td class="num">{{ p.completed_count }}</td>
+        <td>{% if p.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-bad">Inactive</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6"><div class="empty small">No delivery partners yet.</div></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></section>
+{% endblock %}

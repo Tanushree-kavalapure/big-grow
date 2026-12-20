@@ -1,0 +1,74 @@
+{% extends "business/_layout.html" %}
+{% block title %}Analytics{% endblock %}
+{% block heading %}Analytics{% endblock %}
+{% block top_actions %}
+<nav class="row" aria-label="Range">{% for d in (7, 14, 30) %}<a class="btn btn-sm {{ 'btn-primary' if data.days == d }}" href="{{ url_for('business.analytics_page', days=d) }}">{{ d }} days</a>{% endfor %}</nav>
+{% endblock %}
+{% block content %}
+<div data-region="analytics" class="stack-lg">
+  <div class="grid grid-3">
+    <div class="card kpi"><div class="kpi-label">Orders, last {{ data.days }} days</div><div class="kpi-value">{{ data.total_orders }}</div></div>
+    <div class="card kpi"><div class="kpi-label">Revenue</div><div class="kpi-value">{{ data.revenue_cents|money }}</div><div class="kpi-sub">Excludes rejected and cancelled orders</div></div>
+    <div class="card kpi"><div class="kpi-label">Average order value</div><div class="kpi-value">{{ data.average_order_cents|money }}</div></div>
+  </div>
+  {% set max_orders = data.daily|map(attribute='orders')|max or 1 %}
+  {% set max_rev = data.daily|map(attribute='revenue_cents')|max or 1 %}
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-head"><h2>Daily orders</h2></div>
+      <div class="card-body">
+        <div class="bars" role="img" aria-label="Orders per day">
+          {% for d in data.daily %}
+          <div class="bar" title="{{ d.label }}: {{ d.orders }} orders">
+            {% if data.days <= 14 %}<span class="bar-val">{{ d.orders }}</span>{% endif %}
+            <span class="bar-fill {{ 'is-zero' if not d.orders }}" data-height="{{ d.orders * 100 / max_orders }}"></span>
+            {% if data.days <= 14 or loop.index0 % 5 == 0 %}<span class="bar-label">{{ d.label }}</span>{% else %}<span class="bar-label">&nbsp;</span>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Revenue overview</h2></div>
+      <div class="card-body">
+        <div class="bars" role="img" aria-label="Revenue per day">
+          {% for d in data.daily %}
+          <div class="bar" title="{{ d.label }}: {{ d.revenue_cents|money }}">
+            <span class="bar-fill {{ 'is-zero' if not d.revenue_cents }}" data-height="{{ d.revenue_cents * 100 / max_rev }}"></span>
+            {% if data.days <= 14 or loop.index0 % 5 == 0 %}<span class="bar-label">{{ d.label }}</span>{% else %}<span class="bar-label">&nbsp;</span>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        <p class="small muted">Peak day: {{ (data.daily|sort(attribute='revenue_cents')|last).label }} · {{ max_rev|money if max_rev > 1 else '₹0.00' }}</p>
+      </div>
+    </section>
+  </div>
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-head"><h2>Popular products</h2></div>
+      <div class="card-body stack">
+        {% set top = data.popular[0].units if data.popular else 1 %}
+        {% for p in data.popular %}
+        <div class="stack-sm">
+          <div class="row-between small"><span class="strong">{{ p.product_name }}</span><span class="muted num">{{ p.units }} units · {{ p.revenue_cents|money }}</span></div>
+          <div class="hbar"><span data-width="{{ p.units * 100 / top }}"></span></div>
+        </div>
+        {% else %}<p class="small muted">No sales in this period.</p>{% endfor %}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Inventory status</h2></div>
+      <div class="card-body stack">
+        {% set inv = data.inventory.inventory %}{% set total = data.inventory.product_count or 1 %}
+        {% for key, text, cls in [('in_stock', 'In stock', 'c-ok'), ('low_stock', 'Low stock', 'c-warn'), ('out_of_stock', 'Out of stock', 'c-bad'), ('unavailable', 'Unavailable', 'c-muted')] %}
+        <div class="stack-sm">
+          <div class="row-between small"><span><i class="legend-dot {{ cls }}"></i>{{ text }}</span><span class="num">{{ inv[key] }}</span></div>
+          <div class="hbar"><span class="{{ cls }}" data-width="{{ inv[key] * 100 / total }}"></span></div>
+        </div>
+        {% endfor %}
+        <p class="small muted">{{ data.inventory.stock_units }} units across {{ data.inventory.product_count }} products.</p>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

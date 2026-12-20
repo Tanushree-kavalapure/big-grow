@@ -1,0 +1,21 @@
+{% extends "customer/_layout.html" %}
+{% from "_macros.html" import status, icon %}
+{% block title %}Order confirmed{% endblock %}
+{% block content %}
+<div class="card card-pad stack-lg" id="confirmation">
+  <div class="row"><span class="avatar">{{ icon('check') }}</span><div><h1>Thank you, your order is placed</h1><p class="muted">Checkout reference <span class="mono">{{ checkout_ref }}</span></p></div></div>
+  <div class="stack">
+    {% for o in orders %}
+    <div class="card">
+      <div class="card-head"><div><div class="mono strong">{{ o.order_number }}</div><div class="small muted">{{ o.business_name }}</div></div>{{ status(o.status, o.status_label) }}</div>
+      <div class="card-body small stack-sm">
+        {% for i in o['items'] %}<div class="row-between"><span>{{ i.product_name }} × {{ i.quantity }}</span><span class="num">{{ i.line_total_cents|money }}</span></div>{% endfor %}
+        <div class="row-between strong"><span>Total</span><span class="num">{{ o.total_cents|money }}</span></div>
+      </div>
+      <div class="card-foot row-between small"><span class="muted">Delivering to {{ o.delivery_line1 }}, {{ o.delivery_city }}</span><a href="{{ url_for('customer.order_detail', order_number=o.order_number) }}">Track order</a></div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="row-between"><span class="strong">Amount payable on delivery: {{ grand_total|money }}</span><a class="btn btn-primary" href="{{ url_for('customer.orders_page') }}">View my orders</a></div>
+</div>
+{% endblock %}

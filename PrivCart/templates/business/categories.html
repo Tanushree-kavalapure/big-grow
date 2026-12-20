@@ -1,0 +1,37 @@
+{% extends "business/_layout.html" %}
+{% block title %}Categories{% endblock %}
+{% block heading %}Categories{% endblock %}
+{% block top_actions %}<button class="btn btn-primary btn-sm" data-open-dialog="#category-dialog">New category</button>{% endblock %}
+{% block content %}
+<section class="card" data-region="categories">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Description</th><th class="right">Your products</th><th>Owner</th><th></th></tr></thead>
+    <tbody>
+    {% for c in categories %}
+      <tr>
+        <td class="strong">{{ c.name }}</td>
+        <td class="small muted">{{ c.description or '—' }}</td>
+        <td class="num">{{ c.own_product_count }}</td>
+        <td>{% if c.editable %}<span class="badge badge-info plain">Your store</span>{% elif c.created_by_business_id %}<span class="badge plain">Another store</span>{% else %}<span class="badge plain">Platform</span>{% endif %}</td>
+        <td class="right">{% if c.editable %}<button class="btn btn-sm btn-ghost" data-open-dialog="#category-dialog" data-form-method="PATCH" data-form-url="/api/business/categories/{{ c.id }}" data-form-title="Edit category" data-values='{{ {"name": c.name, "description": c.description}|tojson|forceescape }}'>Edit</button>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+<div class="spacer"></div>
+<p class="small muted">Categories are shared across the marketplace so customers can browse consistently. You can edit the ones your store created.</p>
+<dialog class="modal" id="category-dialog">
+  <form data-api-form data-method="POST" action="/api/business/categories" data-success="reload">
+    <div class="card-head"><h2 data-dialog-title>New category</h2><button type="button" class="btn btn-ghost btn-sm" data-close-dialog>Close</button></div>
+    <div class="card-body stack">
+      <div class="field"><label>Name</label><input class="input" name="name" required maxlength="60"><div class="field-error"></div></div>
+      <div class="field"><label>Description</label><input class="input" name="description" maxlength="200"><div class="field-error"></div></div>
+      <div class="form-error hidden" role="alert"></div>
+    </div>
+    <div class="card-foot right"><button class="btn btn-primary" type="submit">Save category</button></div>
+  </form>
+</dialog>
+{% endblock %}

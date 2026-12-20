@@ -1,0 +1,40 @@
+{% extends "delivery/_layout.html" %}
+{% from "_macros.html" import status %}
+{% block title %}Deliveries{% endblock %}
+{% block content %}
+<div data-region="summary" class="grid grid-4 kpi-row">
+  <div class="card kpi"><div class="kpi-label">Assigned</div><div class="kpi-value">{{ summary.assigned }}</div></div>
+  <div class="card kpi"><div class="kpi-label">Pending response</div><div class="kpi-value">{{ summary.pending }}</div></div>
+  <div class="card kpi"><div class="kpi-label">Completed</div><div class="kpi-value">{{ summary.completed }}</div><div class="kpi-sub">{{ summary.today }} today</div></div>
+  <div class="card kpi"><div class="kpi-label">Open requests</div><div class="kpi-value">{{ summary.pool if partner.is_available else '—' }}</div></div>
+</div>
+<div class="spacer"></div>
+<nav class="tabs" aria-label="Deliveries">
+  <a href="{{ url_for('delivery.overview', tab='active') }}" class="{{ 'is-active' if tab == 'active' }}">My deliveries<span class="tab-n" data-region="n-active">{{ active|length }}</span></a>
+  <a href="{{ url_for('delivery.overview', tab='available') }}" class="{{ 'is-active' if tab == 'available' }}">Available<span class="tab-n" data-region="n-pool">{{ pool|length }}</span></a>
+  <a href="{{ url_for('delivery.overview', tab='history') }}" class="{{ 'is-active' if tab == 'history' }}">History</a>
+</nav>
+<div data-region="list">
+{% if tab == 'active' %}
+  {% for d in active %}{% include "delivery/_job.html" %}{% else %}
+  <div class="card empty"><h3>No active deliveries</h3><p>{{ 'New assignments appear here automatically.' if partner.is_available else 'Go online to receive assignments.' }}</p></div>
+  {% endfor %}
+{% elif tab == 'available' %}
+  {% if not partner.is_available %}<div class="card empty"><h3>You are offline</h3><p>Go online to see and claim open delivery requests.</p></div>
+  {% else %}
+  {% for p in pool %}
+  <article class="job">
+    <div class="job-head"><div><span class="mono strong">{{ p.order_number }}</span><div class="xsmall muted">{{ p.unit_count }} items · ready since {{ p.ready_since|dt('time') }}</div></div><span class="badge status-unassigned">Open</span></div>
+    <div class="job-body">
+      <div class="job-leg"><span class="pin">A</span><div class="small"><div class="strong">{{ p.business_name }}</div><div class="muted">{{ p.pickup_address }}, {{ p.pickup_city }}</div></div></div>
+      <div class="job-leg"><span class="pin drop">B</span><div class="small"><div class="strong">{{ p.delivery_area }}</div><div class="muted">Full address shown after you claim</div></div></div>
+    </div>
+    <div class="job-actions"><button class="btn btn-lg btn-primary" data-api data-url="/api/delivery/{{ p.id }}/claim" data-success-message="Delivery claimed">Claim delivery</button></div>
+  </article>
+  {% else %}<div class="card empty"><h3>No open requests</h3><p>Deliveries that no partner has taken yet show up here.</p></div>{% endfor %}
+  {% endif %}
+{% else %}
+  {% include "delivery/_history_table.html" %}
+{% endif %}
+</div>
+{% endblock %}

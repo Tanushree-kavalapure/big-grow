@@ -1,0 +1,157 @@
+# PrivCart
+
+**Privacy-first grocery ecosystem** for the biggrow project.
+*Your Data. Your Consent. Your Control.*
+
+PrivCart connects customers, neighbourhood stores and delivery partners through
+one Flask backend. Each party sees only the personal data it needs to do its
+job. This is the core application (Phases 1–4); later branches add the privacy
+and security engines on top of it.
+
+## What's included
+
+| Area | Features |
+|---|---|
+| **Foundation** | Flask app factory, SQLite schema (15 core tables plus order history), session auth with Werkzeug password hashing, four roles with separate permissions, CSRF protection, security headers, structured audit log |
+| **Customer** | Registration, login, store with categories and search, product details, cart with live totals, checkout with saved addresses, order IDs (`PC-YYMMDD-XXXXXX`), current and past orders, live tracking timeline, profile, addresses, password change, Privacy Centre foundation |
+| **Business** | Overview KPIs, incoming orders (accept, reject, prepare, mark ready), order details with minimal customer data, inventory (add/edit products, stock, prices, availability), categories, analytics (daily orders, revenue, popular products, inventory status) |
+| **Delivery** | Online/offline toggle, automatic assignment, accept/decline, open pool with claim, pickup → out for delivery → delivered, delivery history with timestamps |
+| **Admin** | Platform KPIs, user management (activate/deactivate), businesses, delivery partners, products and orders, system activity, and placeholder navigation for future modules |
+| **Real time** | Flask-SocketIO pushes order and delivery events to the right rooms; pages refresh the affected sections in place, and fall back to polling if the socket drops |
+
+## Quick start
+
+```bash
+cd PrivCart
+python -m pip install -r requirements.txt
+python app.py                      # http://127.0.0.1:5000
+```
+
+The database (`instance/privcart.db`) is created and seeded on first run.
+To reset it:
+
+```bash
+flask --app app init-db --reset          # recreate with demo data
+flask --app app init-db --reset --no-seed
+```
+
+### Demo accounts (local development only)
+
+| Role | Email | Password |
+|---|---|---|
+| Customer | `priya@privcart.local` | `Customer@123` |
+| Customer | `arjun@privcart.local` | `Customer@123` |
+| Business | `greenbasket@privcart.local` | `Business@123` |
+| Business | `dailyfresh@privcart.local` | `Business@123` |
+| Delivery | `ravi@privcart.local` | `Delivery@123` |
+| Delivery | `meena@privcart.local` | `Delivery@123` |
+| Admin | `admin@privcart.local` | `Admin@1234` |
+
+Set `PRIVCART_ENV=production` to turn off demo seeding and the demo-account
+panel, and to require secure cookies.
+
+### Try the full workflow
+
+Open three browser profiles (or one normal and two private windows):
+
+1. **Customer** (Priya): add items, check out, open the order page.
+2. **Business** (Green Basket): the order appears instantly. Accept it, start preparing, then mark it ready.
+3. **Delivery** (Ravi): the assignment appears. Accept, confirm pickup, start delivery, mark delivered.
+
+The customer's tracking timeline updates at every step without a reload.
+
+## Order lifecycle
+
+```
+placed ─► accepted ─► preparing ─► ready_for_pickup ─► picked_up ─► out_for_delivery ─► delivered
+  │  └─► rejected (business, stock released)
+  └────► cancelled (customer, while still "placed")
+```
+
+`modules/orders.py` is the only place order status changes. Each change is
+checked against the allowed transitions and the actor's role, then written
+with a row in `order_status_history` and an audit event. Only after that is
+it broadcast over Socket.IO. When an order becomes `ready_for_pickup`, a
+`deliveries` row is created and offered to the available partner with the
+fewest active jobs. If nobody is online it goes to the open pool.
+
+## Who sees what
+
+| Viewer | Customer data they get |
+|---|---|
+| Customer | Everything they own |
+| Business | Customer reference (`CUS-…`), first name and last initial, delivery area (city and postcode), order note. **No phone, email or street address.** |
+| Delivery partner | Full name, phone, address and instructions, **only while the delivery is assigned to them and active**. Masked in their history after delivery. The open pool shows only the delivery area. |
+| Admin | Account details and order references for operations |
+
+These rules live in `modules/privacy.py`. Every query that a business or
+delivery user can trigger is scoped to their own business or partner ID.
+Another party's records return `404`, so their existence isn't revealed.
+
+## Project structure
+
+```
+PrivCart/
+├── app.py                 app factory, error handlers, template helpers, dev server
+├── config.py              environment configs (development / testing / production)
+├── requirements.txt
+├── database/
+│   ├── schema.sql         all tables, indexes and constraints
+│   ├── db.py              connection handling, query helpers, `init-db` CLI
+│   └── seed.py            demo data
+├── modules/
+│   ├── authentication.py  register / login / logout / sessions / password change
+│   ├── authorization.py   roles, permission table, decorators, ownership scopes
+│   ├── security.py        CSRF and security headers
+│   ├── api.py             JSON response envelope, errors, field validation
+│   ├── audit.py           structured audit logging
+│   ├── privacy.py         role-scoped views of customer data
+│   ├── identifiers.py     UUIDs, customer / order / business codes
+│   ├── catalog.py         products, inventory, categories
+│   ├── cart.py            cart and totals
+│   ├── orders.py          checkout and the order state machine
+│   ├── deliveries.py      assignment and partner workflow
+│   └── realtime.py        Socket.IO rooms and events
+├── dashboards/
+│   ├── customer/routes.py   pages + /api/catalog, /api/cart, /api/orders, /api/profile, /api/addresses
+│   ├── business/routes.py   pages + /api/business/*
+│   ├── delivery/routes.py   pages + /api/delivery/*
+│   └── admin/routes.py      pages + /api/admin/*
+├── templates/             Jinja templates (one folder per dashboard)
+├── static/css/app.css     shared design system
+├── static/js/app.js       declarative API bindings, live regions, Socket.IO client
+└── tests/                 pytest suite
+```
+
+### Architecture notes for future branches
+
+- **Authentication and authorization are separate**: `authentication.py` decides who you are; `authorization.py` decides what you can do (`PERMISSIONS`, `permission_required`, `protect_blueprint`, `current_business`, `current_partner`).
+- **Stable identifiers**: users have a `public_id` UUID, customers a `customer_code`, orders an `order_number`, checkouts a `checkout_ref`. Use these, not row IDs, in events, logs and certificates.
+- **Consent is separate from profiles**: `consent_records` is append-only (one row per decision, with policy version and lawful basis). Registration records acceptance of the terms of service, and the Consent Management Engine builds on this table.
+- **Audit trail**: `modules/audit.log_event(action, entity_type, entity_id, details)` records actor, role, outcome, IP and user agent. Details hold identifiers and facts, never raw personal data. Failed logins store a masked email.
+- **Personal-data map**: `privacy.PERSONAL_DATA_FIELDS` lists every column that holds personal data, as a starting point for the footprint, erasure and blast-radius modules.
+- **Orders snapshot the delivery address** at checkout, and addresses are soft-deleted, so history stays consistent. The erasure engine will need to handle both copies.
+- **APIs** return `{"ok": true, "data": …}` or `{"ok": false, "error": {"code", "message", "fields"}}`. State-changing requests need the `X-CSRF-Token` header.
+
+## Tests
+
+```bash
+cd PrivCart
+python -m pytest
+```
+
+The suite (41 tests) covers registration and login for every role, invalid
+credentials, CSRF, role restrictions and ownership checks, catalogue, cart,
+checkout and stock, business order handling and inventory, delivery
+assignment, decline, claim and status flow, data minimisation for businesses
+and partners, admin pages, and a full end-to-end lifecycle that checks each
+Socket.IO event reaches the right customer, business and partner, and no one
+else.
+
+## Not yet implemented (later branches)
+
+Consent Management Engine, Data Footprint and Lineage Visualizer, Automated
+Erasure Engine, Erasure Certificates and Retention Management, Breach
+Detection Engine, Breach Blast-Radius Visualizer, and the Unified
+Admin/Security Dashboard. The navigation entries and placeholder pages for
+these already exist.

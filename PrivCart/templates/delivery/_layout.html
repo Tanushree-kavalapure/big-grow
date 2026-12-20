@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import brand, flashes, avatar %}
+{% block body_attrs %}data-live{% endblock %}
+{% block body %}
+<div class="courier">
+  <header class="courier-top">
+    {{ brand('Delivery partner', url_for('delivery.overview')) }}
+    <div class="row">
+      <label class="toggle" title="Go online to receive assignments">
+        <input type="checkbox" {{ 'checked' if partner.is_available }} data-toggle-url="/api/delivery/availability" data-field="is_available" data-success="reload" data-success-message="You are online" data-off-message="You are offline">
+        <span class="track"></span><span>{{ 'Online' if partner.is_available else 'Offline' }}</span>
+      </label>
+      <form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm" type="submit">Sign out</button></form>
+    </div>
+  </header>
+  {{ flashes() }}
+  {% block content %}{% endblock %}
+  <p class="xsmall muted right"><span class="mono">{{ partner.partner_code }}</span> · {{ current_user.full_name }} · <span class="live-dot" data-live-indicator>Connecting</span></p>
+</div>
+{% endblock %}

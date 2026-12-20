@@ -1,0 +1,67 @@
+{% extends "customer/_layout.html" %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Profile &amp; settings</h1><p>Manage your personal details, addresses and account security.</p></div><span class="badge plain mono">{{ profile.customer_code }}</span></div>
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Personal details</h2></div>
+    <form class="card-body stack" data-api-form data-method="PATCH" action="/api/profile" data-success="reload" data-success-message="Profile saved">
+      <div class="form-grid">
+        <div class="field full"><label for="p-name">Full name</label><input class="input" id="p-name" name="full_name" value="{{ current_user.full_name }}" required><div class="field-error"></div></div>
+        <div class="field"><label for="p-pref">Preferred name</label><input class="input" id="p-pref" name="preferred_name" value="{{ profile.preferred_name or '' }}"><div class="field-error"></div></div>
+        <div class="field"><label for="p-phone">Phone</label><input class="input" id="p-phone" name="phone" type="tel" value="{{ current_user.phone or '' }}"><div class="field-error"></div></div>
+        <div class="field"><label for="p-email">Email</label><input class="input" id="p-email" value="{{ current_user.email }}" readonly><div class="hint">Contact support to change your sign-in email.</div></div>
+        <div class="field"><label for="p-contact">Preferred contact</label>
+          <select class="select" id="p-contact" name="preferred_contact">
+            <option value="email" {{ 'selected' if profile.preferred_contact == 'email' }}>Email</option>
+            <option value="phone" {{ 'selected' if profile.preferred_contact == 'phone' }}>Phone</option>
+          </select><div class="field-error"></div></div>
+      </div>
+      <div class="form-error hidden" role="alert"></div>
+      <div><button class="btn btn-primary" type="submit">Save details</button></div>
+    </form>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Account settings</h2></div>
+    <div class="card-body stack">
+      <dl class="dl">
+        <dt>Customer ID</dt><dd class="mono">{{ profile.customer_code }}</dd>
+        <dt>Member since</dt><dd>{{ current_user.created_at|dt('date') }}</dd>
+        <dt>Last sign-in</dt><dd>{{ current_user.last_login_at|dt }}</dd>
+      </dl>
+      <form class="stack" data-api-form data-method="POST" action="/api/account/password" data-success="none" data-success-message="Password updated" data-reset>
+        <h3>Change password</h3>
+        <div class="form-grid">
+          <div class="field full"><label for="cp-cur">Current password</label><input class="input" id="cp-cur" name="current_password" type="password" autocomplete="current-password" required><div class="field-error"></div></div>
+          <div class="field full"><label for="cp-new">New password</label><input class="input" id="cp-new" name="new_password" type="password" autocomplete="new-password" required><div class="hint">8+ characters, with a letter and a number.</div><div class="field-error"></div></div>
+        </div>
+        <div class="form-error hidden" role="alert"></div>
+        <div><button class="btn" type="submit">Update password</button></div>
+      </form>
+    </div>
+  </section>
+</div>
+<div class="spacer"></div>
+<section class="card">
+  <div class="card-head"><h2>Saved addresses</h2><button class="btn btn-sm btn-primary" data-open-dialog="#address-dialog">Add address</button></div>
+  {% if addresses %}
+  <div class="card-body grid grid-3">
+    {% for a in addresses %}
+    <div class="card card-pad stack-sm">
+      <div class="row-between"><span class="strong">{{ a.label }}</span>{% if a.is_default %}<span class="badge badge-ok plain">Default</span>{% endif %}</div>
+      <p class="small">{{ a.recipient_name }} · {{ a.phone }}<br>{{ a.line1 }}{% if a.line2 %}, {{ a.line2 }}{% endif %}<br>{{ a.city }}{% if a.state %}, {{ a.state }}{% endif %} {{ a.postal_code }}</p>
+      {% if a.instructions %}<p class="xsmall muted">“{{ a.instructions }}”</p>{% endif %}
+      <div class="row">
+        <button class="btn btn-sm" data-open-dialog="#address-dialog" data-form-method="PATCH" data-form-url="/api/addresses/{{ a.id }}" data-form-title="Edit address"
+          data-values='{{ {"label": a.label, "recipient_name": a.recipient_name, "phone": a.phone, "line1": a.line1, "line2": a.line2, "city": a.city, "state": a.state, "postal_code": a.postal_code, "instructions": a.instructions, "is_default": a.is_default}|tojson|forceescape }}'>Edit</button>
+        {% if not a.is_default %}<button class="btn btn-sm btn-ghost" data-api data-method="PATCH" data-url="/api/addresses/{{ a.id }}" data-success="reload"
+          data-body='{{ {"label": a.label, "recipient_name": a.recipient_name, "phone": a.phone, "line1": a.line1, "line2": a.line2, "city": a.city, "state": a.state, "postal_code": a.postal_code, "instructions": a.instructions, "is_default": true}|tojson|forceescape }}'>Make default</button>{% endif %}
+        <button class="btn btn-sm btn-ghost" data-api data-method="DELETE" data-url="/api/addresses/{{ a.id }}" data-confirm="Delete this address?" data-success="reload">Delete</button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<div class="empty small">No saved addresses yet.</div>{% endif %}
+</section>
+{% include "customer/_address_dialog.html" %}
+{% endblock %}

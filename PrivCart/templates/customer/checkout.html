@@ -1,0 +1,52 @@
+{% extends "customer/_layout.html" %}
+{% from "_macros.html" import privacy_note %}
+{% block title %}Checkout{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('customer.cart_page') }}">Cart</a> / Checkout</nav>
+<div class="page-head"><div><h1>Checkout</h1><p>Choose where to deliver and confirm your order.</p></div></div>
+<form data-api-form data-method="POST" action="/api/orders" data-success="redirect" class="split">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>1. Delivery address</h2><button type="button" class="btn btn-sm" data-open-dialog="#address-dialog">Add address</button></div>
+      <div class="card-body stack-sm field">
+        {% if addresses %}
+          {% for a in addresses %}
+          <label class="address-option">
+            <input type="radio" name="address_id" value="{{ a.id }}" {{ 'checked' if a.is_default or (loop.first and not addresses|selectattr('is_default')|list) }}>
+            <span class="stack-sm grow">
+              <span class="row"><span class="strong">{{ a.label }}</span>{% if a.is_default %}<span class="badge plain">Default</span>{% endif %}</span>
+              <span class="small">{{ a.recipient_name }} · {{ a.phone }}</span>
+              <span class="small muted">{{ a.line1 }}{% if a.line2 %}, {{ a.line2 }}{% endif %}, {{ a.city }} {{ a.postal_code }}</span>
+            </span>
+          </label>
+          {% endfor %}
+        {% else %}
+          <div class="alert alert-info">Add a delivery address to continue.</div>
+        {% endif %}
+        <div class="field-error"></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>2. Confirm items</h2><a class="small" href="{{ url_for('customer.cart_page') }}">Edit cart</a></div>
+      <div class="card-body stack">{% with editable=false %}{% include "customer/_cart_lines.html" %}{% endwith %}</div>
+    </section>
+    <section class="card card-pad stack-sm">
+      <div class="field">
+        <label for="notes">Note for the store (optional)</label>
+        <textarea class="textarea" id="notes" name="notes" maxlength="500" placeholder="E.g. ripe bananas please, no plastic bags"></textarea>
+        <div class="field-error"></div>
+      </div>
+    </section>
+  </div>
+  <aside class="card card-pad stack sticky">
+    <h2>Order summary</h2>
+    <div>{% include "customer/_summary.html" %}</div>
+    {% if cart.groups|length > 1 %}<p class="small muted">Your cart has items from {{ cart.groups|length }} stores, so you'll get {{ cart.groups|length }} order numbers.</p>{% endif %}
+    <div class="form-error hidden" role="alert"></div>
+    <button class="btn btn-primary btn-lg btn-block" type="submit" {{ 'disabled' if not addresses or cart.has_problems }}>Place order · {{ cart.total_cents|money }}</button>
+    <p class="xsmall muted">Payment is collected on delivery.</p>
+    {{ privacy_note('Stores see your first name, last initial and delivery area. Your rider sees your address and phone only while carrying your order.') }}
+  </aside>
+</form>
+{% include "customer/_address_dialog.html" %}
+{% endblock %}

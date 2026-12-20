@@ -1,0 +1,16 @@
+{% extends "business/_layout.html" %}
+{% block title %}Orders{% endblock %}
+{% block heading %}Orders{% endblock %}
+{% block content %}
+<nav class="tabs" aria-label="Order filters">
+  {% for key, text, n in [('active', 'Active', counts.pending_orders + counts.in_transit), ('placed', 'New', counts.new_orders), ('ready_for_pickup', 'Ready for pickup', None), ('closed', 'Closed', counts.completed_orders + counts.closed_unfulfilled), ('all', 'All', counts.total_orders)] %}
+  <a href="{{ url_for('business.orders_page', status=key) }}" class="{{ 'is-active' if status == key }}">{{ text }}{% if n is not none %}<span class="tab-n">{{ n }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+<section class="card" data-region="orders">
+  {% with rows=orders %}{% include "business/_orders_table.html" %}{% endwith %}
+</section>
+<div class="spacer"></div>
+{% from "_macros.html" import privacy_note %}
+{{ privacy_note('You see what you need to pack each order: the customer reference, a short name and the delivery area. Phone numbers and street addresses go only to the assigned delivery partner.') }}
+{% endblock %}

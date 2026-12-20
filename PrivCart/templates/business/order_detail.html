@@ -1,0 +1,61 @@
+{% extends "business/_layout.html" %}
+{% from "_macros.html" import status, timeline, privacy_note %}
+{% block title %}Order {{ order.order_number }}{% endblock %}
+{% block heading %}<span class="mono">{{ order.order_number }}</span>{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('business.orders_page') }}">Orders</a> / {{ order.order_number }}</nav>
+<div data-region="order" class="split">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><div class="row">{{ status(order.status, order.status_label) }}<span class="small muted">Placed {{ order.created_at|dt }}</span></div>
+        <div class="row">
+        {% for a in order.next_actions %}
+          {% if a.status == 'rejected' %}
+          <button class="btn btn-sm btn-danger" data-api data-url="/api/business/orders/{{ order.order_number }}/status" data-body='{"status": "rejected"}' data-prompt="Reason for rejecting this order (shown to the customer):" data-prompt-default="Items unavailable" data-success-message="Order rejected">Reject</button>
+          {% else %}
+          <button class="btn btn-sm btn-primary" data-api data-url="/api/business/orders/{{ order.order_number }}/status" data-body='{"status": "{{ a.status }}"}' data-success-message="{{ a.label }}">{{ {'accepted': 'Accept order', 'preparing': 'Start preparing', 'ready_for_pickup': 'Mark ready for pickup'}[a.status] }}</button>
+          {% endif %}
+        {% endfor %}
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Pack list</th><th class="right">Qty</th><th class="right">Price</th><th class="right">Total</th></tr></thead>
+          <tbody>
+          {% for i in order['items'] %}<tr><td><div class="strong">{{ i.product_name }}</div><div class="xsmall muted">{{ i.unit }}</div></td><td class="num strong">{{ i.quantity }}</td><td class="num">{{ i.unit_price_cents|money }}</td><td class="num">{{ i.line_total_cents|money }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card-foot">
+        <div class="summary-row"><span>Subtotal</span><span class="num">{{ order.subtotal_cents|money }}</span></div>
+        <div class="summary-row"><span>Delivery fee</span><span class="num">{{ order.delivery_fee_cents|money }}</span></div>
+        <div class="summary-row total"><span>Collect on delivery</span><span class="num">{{ order.total_cents|money }}</span></div>
+      </div>
+    </section>
+    {% if order.status_reason %}<div class="alert alert-warn">Reason recorded: {{ order.status_reason }}</div>{% endif %}
+  </div>
+  <aside class="stack">
+    <section class="card card-pad stack">
+      <h2>Customer</h2>
+      <dl class="dl">
+        <dt>Name</dt><dd>{{ order.customer.display_name }}</dd>
+        <dt>Customer ref</dt><dd class="mono">{{ order.customer.customer_ref }}</dd>
+        <dt>Delivery area</dt><dd>{{ order.customer.delivery_area }}</dd>
+        {% if order.customer.customer_notes %}<dt>Note</dt><dd>“{{ order.customer.customer_notes }}”</dd>{% endif %}
+      </dl>
+      {{ privacy_note('Phone and street address are withheld from stores. The delivery partner receives them on assignment.') }}
+    </section>
+    <section class="card card-pad stack">
+      <h2>Delivery</h2>
+      {% if order.delivery %}
+      <dl class="dl">
+        <dt>Status</dt><dd>{{ order.delivery.status.replace('_', ' ').capitalize() }}</dd>
+        <dt>Partner</dt><dd>{{ order.delivery.partner_name or 'Waiting for a partner' }}{% if order.delivery.partner_code %} <span class="xsmall muted mono">{{ order.delivery.partner_code }}</span>{% endif %}</dd>
+        {% if order.delivery.vehicle_type %}<dt>Vehicle</dt><dd>{{ order.delivery.vehicle_type.capitalize() }}</dd>{% endif %}
+      </dl>
+      {% else %}<p class="small muted">A delivery partner is assigned when you mark the order ready for pickup.</p>{% endif %}
+    </section>
+    <section class="card card-pad stack"><h2>Progress</h2>{{ timeline(order.timeline) }}</section>
+  </aside>
+</div>
+{% endblock %}

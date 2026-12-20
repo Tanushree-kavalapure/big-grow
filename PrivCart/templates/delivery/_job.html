@@ -1,0 +1,25 @@
+{% from "_macros.html" import status, icon %}
+<article class="job {{ 'is-new' if d.can_respond }}" data-delivery="{{ d.id }}">
+  <div class="job-head">
+    <div><a class="mono strong" href="{{ url_for('delivery.delivery_detail', delivery_id=d.id) }}">{{ d.order_number }}</a><div class="xsmall muted">{{ d.unit_count }} items · collect {{ d.total_cents|money }}</div></div>
+    {{ status(d.status, d.status_label) }}
+  </div>
+  <div class="job-body">
+    <div class="job-leg"><span class="pin">A</span><div class="small"><div class="strong">{{ d.business_name }}</div><div class="muted">{{ d.pickup_address }}, {{ d.pickup_city }}</div></div></div>
+    <div class="job-leg"><span class="pin drop">B</span><div class="small">
+      <div class="strong">{{ d.customer.name }}</div>
+      {% for line in d.customer.address_lines %}<div>{{ line }}</div>{% endfor %}
+      <div class="muted">{{ d.customer.city }} {{ d.customer.postal_code }}</div>
+      {% if not d.customer.masked %}<a class="tel" href="tel:{{ d.customer.phone|replace(' ', '') }}">{{ d.customer.phone }}</a>{% endif %}
+      {% if d.customer.instructions %}<div class="muted">“{{ d.customer.instructions }}”</div>{% endif %}
+    </div></div>
+  </div>
+  <div class="job-actions">
+    {% if d.can_respond %}
+      <button class="btn btn-lg" data-api data-url="/api/delivery/{{ d.id }}/decline" data-confirm="Decline this delivery? It will be offered to another partner." data-success-message="Delivery declined">Decline</button>
+      <button class="btn btn-lg btn-primary" data-api data-url="/api/delivery/{{ d.id }}/accept" data-success-message="Delivery accepted">Accept delivery</button>
+    {% elif d.next_action %}
+      <button class="btn btn-lg btn-primary" data-api data-url="/api/delivery/{{ d.id }}/status" data-body='{"status": "{{ d.next_action.status }}"}' {% if d.next_action.status == 'delivered' %}data-confirm="Confirm the order was handed to the customer?"{% endif %} data-success-message="{{ d.order_number }}: {{ d.next_action.label }}">{{ {'picked_up': 'Confirm pickup', 'out_for_delivery': 'Start delivery', 'delivered': 'Mark delivered'}[d.next_action.status] }}</button>
+    {% endif %}
+  </div>
+</article>

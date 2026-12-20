@@ -1,0 +1,24 @@
+{% extends "delivery/_layout.html" %}
+{% block title %}Delivery {{ d.order_number }}{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('delivery.overview') }}">Deliveries</a> / {{ d.order_number }}</nav>
+<div data-region="detail" class="stack">
+  {% include "delivery/_job.html" %}
+  <section class="card">
+    <div class="card-head"><h2>Items to collect</h2><span class="small muted">{{ d.unit_count }} units</span></div>
+    <div class="table-wrap"><table class="table table-compact">
+      <tbody>{% for i in d['items'] %}<tr><td>{{ i.product_name }} <span class="xsmall muted">{{ i.unit }}</span></td><td class="num">× {{ i.quantity }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="card card-pad">
+    <dl class="dl">
+      <dt>Assigned</dt><dd>{{ d.assigned_at|dt }}</dd>
+      <dt>Accepted</dt><dd>{{ d.accepted_at|dt }}</dd>
+      <dt>Picked up</dt><dd>{{ d.picked_up_at|dt }}</dd>
+      <dt>Out for delivery</dt><dd>{{ d.out_for_delivery_at|dt }}</dd>
+      <dt>Delivered</dt><dd>{{ d.delivered_at|dt }}</dd>
+      <dt>Store phone</dt><dd>{{ d.pickup_phone or '—' }}</dd>
+    </dl>
+  </section>
+</div>
+{% endblock %}

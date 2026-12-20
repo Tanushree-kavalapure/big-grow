@@ -1,0 +1,46 @@
+{% extends "customer/_layout.html" %}
+{% from "_macros.html" import status, progress %}
+{% block title %}Orders{% endblock %}
+{% block body_attrs %}data-live{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Your orders</h1><p>Status updates arrive here in real time.</p></div></div>
+<div data-region="orders" class="stack-lg">
+  <section class="stack">
+    <h2>Current orders</h2>
+    {% if current %}
+    <div class="grid grid-2">
+      {% for o in current %}
+      <a class="card card-pad stack-sm" href="{{ url_for('customer.order_detail', order_number=o.order_number) }}" data-order="{{ o.order_number }}">
+        <div class="row-between"><span class="mono strong">{{ o.order_number }}</span>{{ status(o.status, o.status_label) }}</div>
+        <div class="small muted">{{ o.business_name }} · {{ o.item_count }} item{{ '' if o.item_count == 1 else 's' }} · {{ o.total_cents|money }}</div>
+        {{ progress(o.status) }}
+        <div class="xsmall muted">Placed {{ o.created_at|dt }}</div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}<div class="card empty small">No orders in progress.</div>{% endif %}
+  </section>
+  <section class="stack">
+    <h2>Previous orders</h2>
+    {% if previous %}
+    <div class="card table-wrap">
+      <table class="table">
+        <thead><tr><th>Order</th><th>Store</th><th>Placed</th><th>Status</th><th class="right">Total</th><th></th></tr></thead>
+        <tbody>
+        {% for o in previous %}
+          <tr>
+            <td class="mono">{{ o.order_number }}</td>
+            <td>{{ o.business_name }}</td>
+            <td class="nowrap">{{ o.created_at|dt('date') }}</td>
+            <td>{{ status(o.status, o.status_label) }}</td>
+            <td class="num">{{ o.total_cents|money }}</td>
+            <td class="right"><a class="btn btn-sm" href="{{ url_for('customer.order_detail', order_number=o.order_number) }}">Details</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="card empty small">No previous orders yet.</div>{% endif %}
+  </section>
+</div>
+{% endblock %}

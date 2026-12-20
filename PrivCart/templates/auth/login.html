@@ -1,0 +1,34 @@
+{% extends "auth/_shell.html" %}
+{% block title %}Sign in{% endblock %}
+{% block card %}
+<div class="stack">
+  <div class="stack-sm">
+    <h2>Sign in</h2>
+    <p class="muted">Customers, stores, delivery partners and admins all sign in here.</p>
+  </div>
+  {% if error %}<div class="form-error" role="alert">{{ error }}</div>{% endif %}
+  <form id="login-form" method="post" action="{{ url_for('auth.login', next=next or None) }}" class="stack" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field">
+      <label for="email">Email</label>
+      <input class="input" id="email" name="email" type="email" autocomplete="username" value="{{ email }}" required autofocus>
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in</button>
+  </form>
+  <p class="small muted">New to PrivCart? <a href="{{ url_for('auth.register') }}">Create an account</a></p>
+  {% if config.SHOW_DEMO_ACCOUNTS %}
+  <div class="demo-accounts">
+    <div class="row-between"><span class="strong">Demo accounts</span><span class="xsmall muted">Local development only</span></div>
+    <table>
+      {% for label, email, pw in [('Customer', 'priya@privcart.local', 'Customer@123'), ('Business', 'greenbasket@privcart.local', 'Business@123'), ('Delivery', 'ravi@privcart.local', 'Delivery@123'), ('Admin', 'admin@privcart.local', 'Admin@1234')] %}
+      <tr><td class="muted">{{ label }}</td><td class="mono">{{ email }}</td><td class="right"><button type="button" class="link-btn" data-fill-login data-email="{{ email }}" data-password="{{ pw }}">Use</button></td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

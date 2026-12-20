@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import brand, icon, flashes, avatar %}
+{% block body %}
+<div class="ops {% block ops_variant %}{% endblock %}">
+  <aside class="ops-side" aria-label="Sidebar">
+    {% block side_brand %}{% endblock %}
+    {% block side_nav %}{% endblock %}
+    <div class="side-foot">
+      <div class="user-chip">{{ avatar(current_user.full_name) }}<div class="grow"><div class="small strong">{{ current_user.full_name }}</div><div class="xsmall muted">{{ role_labels[current_user.role] }}</div></div></div>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-ghost btn-sm btn-block" type="submit">Sign out</button>
+      </form>
+    </div>
+  </aside>
+  <div class="ops-main">
+    <header class="ops-top">
+      <div class="row">
+        <button class="btn btn-ghost btn-sm ops-burger" data-nav-toggle aria-label="Menu">{{ icon('menu') }}</button>
+        <h1>{% block heading %}{% endblock %}</h1>
+      </div>
+      <div class="row">{% block top_actions %}{% endblock %}<span class="live-dot" data-live-indicator>Connecting</span></div>
+    </header>
+    <main class="ops-content">
+      {{ flashes() }}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}

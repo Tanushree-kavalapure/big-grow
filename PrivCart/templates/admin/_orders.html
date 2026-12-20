@@ -1,0 +1,13 @@
+{% from "_macros.html" import status %}
+<div class="table-wrap">
+<table class="table table-compact">
+  <thead><tr><th>Order</th><th>Store</th><th>Customer</th><th>Status</th><th>Delivery</th><th class="right">Total</th><th>Placed</th></tr></thead>
+  <tbody>
+  {% for o in orders %}
+    <tr><td class="mono">{{ o.order_number }}</td><td class="small">{{ o.business_name }}</td><td class="mono xsmall">{{ o.customer_code or '—' }}</td><td>{{ status(o.status, o.status_label) }}</td>
+      <td class="small">{% if o.delivery_status %}{{ o.delivery_status.replace('_', ' ') }}{% if o.partner_name %} · {{ o.partner_name }}{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="num">{{ o.total_cents|money }}</td><td class="nowrap small">{{ o.created_at|dt }}</td></tr>
+  {% else %}<tr><td colspan="7"><div class="empty small">No orders.</div></td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>

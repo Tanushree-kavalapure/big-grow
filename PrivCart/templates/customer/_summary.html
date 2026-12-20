@@ -1,0 +1,4 @@
+<div class="summary-row"><span>Items ({{ cart.item_count }})</span><span class="num">{{ cart.subtotal_cents|money }}</span></div>
+<div class="summary-row"><span>Delivery</span><span class="num">{{ 'Free' if not cart.delivery_fee_cents else cart.delivery_fee_cents|money }}</span></div>
+<div class="summary-row total"><span>Order total</span><span class="num">{{ cart.total_cents|money }}</span></div>
+<p class="xsmall muted">Free delivery on store orders over {{ cart.free_delivery_threshold_cents|money }}.</p>

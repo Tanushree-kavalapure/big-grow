@@ -1,0 +1,14 @@
+{% extends "admin/_layout.html" %}
+{% block title %}System activity{% endblock %}
+{% block heading %}System activity{% endblock %}
+{% block content %}
+<form class="row wrap" method="get" action="{{ url_for('admin.activity_page') }}">
+  <select class="select" name="action" data-autosubmit aria-label="Filter by action">
+    <option value="">All events</option>
+    {% for prefix, text in [('auth.', 'Authentication'), ('auth.login_failed', 'Failed sign-ins'), ('order.', 'Orders'), ('delivery.', 'Deliveries'), ('product.', 'Products'), ('inventory.', 'Inventory'), ('admin.', 'Admin actions'), ('access.denied', 'Access denied')] %}<option value="{{ prefix }}" {{ 'selected' if action == prefix }}>{{ text }}</option>{% endfor %}
+  </select>
+  <span class="small muted">Latest 150 events. Full search and export arrive with the Security Audit Logs module.</span>
+</form>
+<div class="spacer"></div>
+<section class="card" data-region="events">{% include "admin/_events.html" %}</section>
+{% endblock %}

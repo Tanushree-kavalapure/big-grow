@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import brand %}
+{% block title %}{{ title or 'Error' }}{% endblock %}
+{% block body %}
+<div class="error-page">
+  <div class="stack">
+    <div>{{ brand() }}</div>
+    <div class="code">{{ code }}</div>
+    <h1>{{ title or 'Something went wrong' }}</h1>
+    <p class="muted">{{ message }}</p>
+    <p><a class="btn" href="{{ url_for('auth.index') }}">Go to my dashboard</a></p>
+  </div>
+</div>
+{% endblock %}

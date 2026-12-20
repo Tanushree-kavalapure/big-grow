@@ -1,0 +1,59 @@
+{% extends "business/_layout.html" %}
+{% from "_macros.html" import stock_badge, tile %}
+{% block title %}Inventory{% endblock %}
+{% block heading %}Inventory{% endblock %}
+{% block top_actions %}<button class="btn btn-primary btn-sm" data-open-dialog="#product-dialog">Add product</button>{% endblock %}
+{% block content %}
+<nav class="tabs" aria-label="Inventory filters">
+  {% for key, text, n in [('all', 'All', stats.product_count), ('in_stock', 'In stock', stats.inventory.in_stock), ('low_stock', 'Low stock', stats.inventory.low_stock), ('out_of_stock', 'Out of stock', stats.inventory.out_of_stock), ('unavailable', 'Unavailable', stats.inventory.unavailable)] %}
+  <a href="{{ url_for('business.inventory_page', filter=key) }}" class="{{ 'is-active' if filter == key }}">{{ text }}<span class="tab-n">{{ n }}</span></a>
+  {% endfor %}
+</nav>
+<section class="card" data-region="inventory">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Product</th><th>Category</th><th class="right">Price</th><th>Stock</th><th>Status</th><th>Available</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for p in products if filter == 'all' or p.stock_state == filter %}
+      <tr>
+        <td><div class="row">{{ tile(p, 'sm') }}<div><div class="strong">{{ p.name }}</div><div class="xsmall muted"><span class="mono">{{ p.sku }}</span> · {{ p.unit }}</div></div></div></td>
+        <td class="small">{{ p.category_name or '—' }}</td>
+        <td class="num">{{ p.price_cents|money }}</td>
+        <td>
+          <form class="row" data-api-form data-method="POST" action="/api/business/products/{{ p.id }}/stock" data-success-message="Stock updated for {{ p.name }}">
+            <div class="field"><input class="input input-sm num" name="quantity" type="number" min="0" max="100000" value="{{ p.stock }}" aria-label="Stock for {{ p.name }}"></div>
+            <button class="btn btn-sm" type="submit">Set</button>
+          </form>
+        </td>
+        <td>{{ stock_badge(p.stock_state) }}</td>
+        <td><label class="toggle"><input type="checkbox" {{ 'checked' if p.is_available }} data-toggle-url="/api/business/products/{{ p.id }}" data-field="is_available" data-success-message="{{ p.name }} is now available" data-off-message="{{ p.name }} marked unavailable"><span class="track"></span><span class="sr-only">Available</span></label></td>
+        <td class="right"><button class="btn btn-sm btn-ghost" data-open-dialog="#product-dialog" data-form-method="PATCH" data-form-url="/api/business/products/{{ p.id }}" data-form-title="Edit product"
+          data-values='{{ {"name": p.name, "sku": p.sku, "price": "%.2f"|format(p.price_cents / 100), "unit": p.unit, "category_id": p.category_id, "description": p.description, "low_stock_threshold": p.low_stock_threshold, "is_available": p.is_available}|tojson|forceescape }}'>Edit</button></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7"><div class="empty small">No products match this filter.</div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<dialog class="modal" id="product-dialog" aria-labelledby="product-dialog-title">
+  <form data-api-form data-method="POST" action="/api/business/products" data-success="reload">
+    <div class="card-head"><h2 id="product-dialog-title" data-dialog-title>Add product</h2><button type="button" class="btn btn-ghost btn-sm" data-close-dialog>Close</button></div>
+    <div class="card-body form-grid">
+      <div class="field full"><label>Name</label><input class="input" name="name" required maxlength="120"><div class="field-error"></div></div>
+      <div class="field"><label>SKU</label><input class="input" name="sku" required maxlength="40" placeholder="GB-ABC"><div class="field-error"></div></div>
+      <div class="field"><label>Category</label><select class="select" name="category_id"><option value="">No category</option>{% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select><div class="field-error"></div></div>
+      <div class="field"><label>Price (₹)</label><input class="input" name="price" type="number" step="0.01" min="0" required><div class="field-error"></div></div>
+      <div class="field"><label>Unit</label><input class="input" name="unit" required placeholder="1 kg, 500 ml, 6 pcs"><div class="field-error"></div></div>
+      <div class="field" data-create-only><label>Opening stock</label><input class="input" name="stock" type="number" min="0" value="0"><div class="field-error"></div></div>
+      <div class="field"><label>Low-stock alert at</label><input class="input" name="low_stock_threshold" type="number" min="0" value="5"><div class="field-error"></div></div>
+      <div class="field full"><label>Description</label><textarea class="textarea" name="description" maxlength="1000"></textarea><div class="field-error"></div></div>
+      <label class="check full"><input type="checkbox" name="is_available" checked> Available to customers</label>
+      <div class="form-error hidden full" role="alert"></div>
+    </div>
+    <div class="card-foot row-between"><span class="xsmall muted">Stock changes are recorded in the audit log.</span><button class="btn btn-primary" type="submit">Save product</button></div>
+  </form>
+</dialog>
+{% endblock %}

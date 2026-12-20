@@ -1,0 +1,61 @@
+{% extends "customer/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Privacy Centre{% endblock %}
+{% block content %}
+<div class="page-head"><div><span class="eyebrow">Privacy Centre</span><h1>Your data, in one place</h1><p>See what PrivCart holds about you and who can see it. More controls are on the way.</p></div></div>
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Personal information overview</h2></div>
+    <div class="card-body stack">
+      <dl class="dl">
+        <dt>Customer ID</dt><dd class="mono">{{ overview.profile.customer_code }}</dd>
+        <dt>Name</dt><dd>{{ current_user.full_name }}</dd>
+        <dt>Email</dt><dd>{{ current_user.email }}</dd>
+        <dt>Phone</dt><dd>{{ current_user.phone or '—' }}</dd>
+        <dt>Saved addresses</dt><dd>{{ overview.address_count }}</dd>
+        <dt>Orders</dt><dd>{{ overview.order_count }} (each keeps a copy of its delivery address)</dd>
+        <dt>Account created</dt><dd>{{ current_user.created_at|dt('date') }}</dd>
+      </dl>
+      <a class="btn btn-sm" href="{{ url_for('customer.profile_page') }}">Edit personal details</a>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Who can see what</h2></div>
+    <div class="table-wrap">
+      <table class="table table-compact small">
+        <thead><tr><th>Who</th><th>Sees</th><th>When</th></tr></thead>
+        <tbody>
+          <tr><td class="strong">Stores</td><td>First name and last initial, delivery area, items, your note</td><td>For orders you place with them</td></tr>
+          <tr><td class="strong">Delivery partner</td><td>Name, phone, full address, instructions</td><td>Only while carrying your order; masked afterwards</td></tr>
+          <tr><td class="strong">Admins</td><td>Account status and order references</td><td>For platform operations</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<div class="spacer"></div>
+<section class="card">
+  <div class="card-head"><h2>Consent records</h2><span class="small muted">Kept separately from your profile</span></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Purpose</th><th>Status</th><th>Basis</th><th>Policy version</th><th>Recorded</th></tr></thead>
+      <tbody>
+      {% for c in overview.consents %}
+        <tr><td>{{ c.purpose.replace('_', ' ').capitalize() }}</td><td><span class="badge {{ 'badge-ok' if c.status == 'granted' else 'badge-bad' }}">{{ c.status.capitalize() }}</span></td><td>{{ c.lawful_basis.replace('_', ' ') }}</td><td class="mono">{{ c.policy_version }}</td><td>{{ c.recorded_at|dt }}</td></tr>
+      {% else %}
+        <tr><td colspan="5" class="muted">No consent records.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<div class="spacer"></div>
+<section class="stack">
+  <h2>Coming soon</h2>
+  <div class="placeholder-list">
+    <div class="placeholder-item"><div class="row">{{ icon('eye') }}<div><div class="strong">Privacy settings</div><div class="small muted">Choose how your data is used for recommendations and communications.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
+    <div class="placeholder-item"><div class="row">{{ icon('check') }}<div><div class="strong">Consent management</div><div class="small muted">Grant or withdraw consent for each purpose, with a full history.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
+    <div class="placeholder-item"><div class="row">{{ icon('trash') }}<div><div class="strong">Data deletion request</div><div class="small muted">Ask PrivCart to erase your personal data and get a certificate when it's done.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
+  </div>
+</section>
+{% endblock %}

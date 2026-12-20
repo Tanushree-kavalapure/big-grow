@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import brand, flashes %}
+{% block body %}
+<div class="auth">
+  <aside class="auth-aside">
+    {{ brand() }}
+    <div>
+      <h1>{{ tagline }}</h1>
+      <p class="lede">Groceries from neighbourhood stores, delivered by people you can track. Every party sees only what it needs to do its job.</p>
+      <ul class="auth-points">
+        <li><span class="n">1</span><span><b>Stores see what to pack</b>Items and the delivery area. Not your phone or street address.</span></li>
+        <li><span class="n">2</span><span><b>Riders see where to go</b>Your address and number, only while they carry your order.</span></li>
+        <li><span class="n">3</span><span><b>You see everything</b>Your data, your orders and your consent, in one Privacy Centre.</span></li>
+      </ul>
+    </div>
+    <p class="small">&copy; PrivCart</p>
+  </aside>
+  <main class="auth-main">
+    <div class="auth-card">
+      {{ flashes() }}
+      {% block card %}{% endblock %}
+    </div>
+  </main>
+</div>
+{% endblock %}

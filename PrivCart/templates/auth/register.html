@@ -1,0 +1,54 @@
+{% extends "auth/_shell.html" %}
+{% from "_macros.html" import field %}
+{% block title %}Create account{% endblock %}
+{% block card %}
+{% set role = form.get('role', 'customer') %}
+<div class="stack">
+  <div class="stack-sm">
+    <h2>Create your account</h2>
+    <p class="muted">Already registered? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+  </div>
+  {% if errors._form %}<div class="form-error" role="alert">{{ errors._form }}</div>{% endif %}
+  <form method="post" action="{{ url_for('auth.register') }}" class="stack" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="field">
+      <span class="label">I am joining as</span>
+      <div class="role-picker">
+        <label><input type="radio" name="role" value="customer" {{ 'checked' if role == 'customer' }}>Customer<span>Shop groceries</span></label>
+        <label><input type="radio" name="role" value="business" {{ 'checked' if role == 'business' }}>Store<span>Sell groceries</span></label>
+        <label><input type="radio" name="role" value="delivery" {{ 'checked' if role == 'delivery' }}>Delivery partner<span>Deliver orders</span></label>
+      </div>
+    </fieldset>
+    <div class="form-grid">
+      {{ field('full_name', 'Full name', form.full_name, required=true, error=errors.full_name, attrs='autocomplete="name"', full=true) }}
+      {{ field('email', 'Email', form.email, 'email', true, errors.email, attrs='autocomplete="email"') }}
+      {{ field('phone', 'Phone (optional)', form.phone, 'tel', false, errors.phone, attrs='autocomplete="tel"') }}
+    </div>
+    <div class="form-grid role-fields" data-for-role="business">
+      {{ field('business_name', 'Store name', form.business_name, error=errors.business_name, hint='Required for store accounts', full=true) }}
+      {{ field('business_address', 'Store address', form.business_address, error=errors.business_address, full=true) }}
+      {{ field('business_city', 'City', form.business_city, error=errors.business_city) }}
+      {{ field('business_postal', 'Postal code', form.business_postal, error=errors.business_postal) }}
+    </div>
+    <div class="form-grid role-fields" data-for-role="delivery">
+      <div class="field{{ ' has-error' if errors.vehicle_type }}">
+        <label for="f-vehicle_type">Vehicle type</label>
+        <select class="select" id="f-vehicle_type" name="vehicle_type">
+          {% for v in vehicle_types %}<option value="{{ v }}" {{ 'selected' if form.vehicle_type == v }}>{{ v.title() }}</option>{% endfor %}
+        </select>
+        <div class="field-error">{{ errors.vehicle_type or '' }}</div>
+      </div>
+      {{ field('vehicle_number', 'Vehicle number (optional)', form.vehicle_number, error=errors.vehicle_number) }}
+    </div>
+    <div class="form-grid">
+      {{ field('password', 'Password', '', 'password', true, errors.password, '8+ characters, with a letter and a number', 'autocomplete="new-password"') }}
+      {{ field('confirm_password', 'Confirm password', '', 'password', true, errors.confirm_password, attrs='autocomplete="new-password"') }}
+    </div>
+    <div class="field{{ ' has-error' if errors.accept_terms }}">
+      <label class="check"><input type="checkbox" name="accept_terms" value="1" {{ 'checked' if form.accept_terms }}> <span>I accept the Terms of Service (v{{ config.TERMS_VERSION }}). PrivCart records this acceptance separately from your profile.</span></label>
+      <div class="field-error">{{ errors.accept_terms or '' }}</div>
+    </div>
+    <button class="btn btn-primary btn-lg btn-block" type="submit">Create account</button>
+  </form>
+</div>
+{% endblock %}

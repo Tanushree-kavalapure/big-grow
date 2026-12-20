@@ -1,0 +1,36 @@
+{% extends "business/_layout.html" %}
+{% from "_macros.html" import stock_badge %}
+{% block title %}Overview{% endblock %}
+{% block heading %}Overview{% endblock %}
+{% block content %}
+<div data-region="overview" class="stack-lg">
+  <div class="grid grid-4">
+    <div class="card kpi"><div class="kpi-label">Total orders</div><div class="kpi-value">{{ stats.total_orders }}</div><div class="kpi-sub">{{ stats.revenue_cents|money }} delivered revenue</div></div>
+    <div class="card kpi"><div class="kpi-label">Pending</div><div class="kpi-value">{{ stats.pending_orders }}</div><div class="kpi-sub">{{ stats.new_orders }} awaiting acceptance</div></div>
+    <div class="card kpi"><div class="kpi-label">Completed</div><div class="kpi-value">{{ stats.completed_orders }}</div><div class="kpi-sub">{{ stats.in_transit }} out for delivery now</div></div>
+    <div class="card kpi"><div class="kpi-label">Available products</div><div class="kpi-value">{{ stats.available_products }}<span class="muted small"> / {{ stats.product_count }}</span></div><div class="kpi-sub">{{ stats.stock_units }} units in stock</div></div>
+  </div>
+  <div class="split">
+    <section class="card">
+      <div class="card-head"><h2>Incoming &amp; active orders</h2><a class="small" href="{{ url_for('business.orders_page') }}">All orders</a></div>
+      {% with rows=incoming %}{% include "business/_orders_table.html" %}{% endwith %}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Inventory summary</h2><a class="small" href="{{ url_for('business.inventory_page') }}">Manage</a></div>
+      <div class="card-body stack">
+        {% set inv = stats.inventory %}{% set total = stats.product_count or 1 %}
+        <div class="stack-bar" role="img" aria-label="Inventory status">
+          <span class="c-ok" data-width="{{ inv.in_stock * 100 / total }}"></span><span class="c-warn" data-width="{{ inv.low_stock * 100 / total }}"></span><span class="c-bad" data-width="{{ inv.out_of_stock * 100 / total }}"></span><span class="c-muted" data-width="{{ inv.unavailable * 100 / total }}"></span>
+        </div>
+        <div class="legend"><span><i class="c-ok"></i>In stock {{ inv.in_stock }}</span><span><i class="c-warn"></i>Low {{ inv.low_stock }}</span><span><i class="c-bad"></i>Out {{ inv.out_of_stock }}</span><span><i class="c-muted"></i>Unavailable {{ inv.unavailable }}</span></div>
+        {% if stats.attention %}
+        <div class="stack-sm">
+          <h3>Needs attention</h3>
+          {% for p in stats.attention %}<div class="row-between small"><span>{{ p.name }}</span><span class="row"><span class="muted num">{{ p.stock }} left</span>{{ stock_badge(p.stock_state) }}</span></div>{% endfor %}
+        </div>
+        {% else %}<p class="small muted">All products are well stocked.</p>{% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

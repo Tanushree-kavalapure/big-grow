@@ -1,0 +1,66 @@
+{% extends "customer/_layout.html" %}
+{% from "_macros.html" import status, timeline, privacy_note %}
+{% block title %}Order {{ order.order_number }}{% endblock %}
+{% block body_attrs %}data-live{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('customer.orders_page') }}">Orders</a> / {{ order.order_number }}</nav>
+<div data-region="order">
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{{ order.business_name }}</span>
+    <h1 class="mono">{{ order.order_number }}</h1>
+    <p>Placed {{ order.created_at|dt }}</p>
+  </div>
+  <div class="row">{{ status(order.status, order.status_label) }}
+    {% if order.can_cancel %}<button class="btn btn-sm btn-danger" data-api data-method="POST" data-url="/api/orders/{{ order.order_number }}/cancel" data-confirm="Cancel this order?" data-success-message="Order cancelled">Cancel order</button>{% endif %}
+  </div>
+</div>
+<div class="split">
+  <div class="stack">
+    {% if order.status in ('rejected', 'cancelled') %}
+    <div class="alert alert-error">This order was {{ order.status }}{% if order.status_reason %}: {{ order.status_reason }}{% endif %}. Any stock reserved for it has been released.</div>
+    {% endif %}
+    <section class="card">
+      <div class="card-head"><h2>Items</h2><span class="small muted">{{ order['items']|length }} line{{ '' if order['items']|length == 1 else 's' }}</span></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Product</th><th class="right">Price</th><th class="right">Qty</th><th class="right">Total</th></tr></thead>
+          <tbody>
+            {% for i in order['items'] %}
+            <tr><td><div class="strong">{{ i.product_name }}</div><div class="xsmall muted">{{ i.unit }}</div></td><td class="num">{{ i.unit_price_cents|money }}</td><td class="num">{{ i.quantity }}</td><td class="num">{{ i.line_total_cents|money }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card-foot">
+        <div class="summary-row"><span>Subtotal</span><span class="num">{{ order.subtotal_cents|money }}</span></div>
+        <div class="summary-row"><span>Delivery</span><span class="num">{{ 'Free' if not order.delivery_fee_cents else order.delivery_fee_cents|money }}</span></div>
+        <div class="summary-row total"><span>Total</span><span class="num">{{ order.total_cents|money }}</span></div>
+      </div>
+    </section>
+    <section class="card card-pad grid grid-2">
+      <div class="stack-sm">
+        <h3>Delivering to</h3>
+        <p class="small">{{ order.delivery_name }} · {{ order.delivery_phone }}<br>{{ order.delivery_line1 }}{% if order.delivery_line2 %}, {{ order.delivery_line2 }}{% endif %}<br>{{ order.delivery_city }} {{ order.delivery_postal }}</p>
+        {% if order.delivery_instructions %}<p class="small muted">“{{ order.delivery_instructions }}”</p>{% endif %}
+      </div>
+      <div class="stack-sm">
+        <h3>Store</h3>
+        <p class="small">{{ order.business_name }}<br>{{ order.business_address }}, {{ order.business_city }}</p>
+        {% if order.customer_notes %}<p class="small muted">Your note: “{{ order.customer_notes }}”</p>{% endif %}
+      </div>
+    </section>
+  </div>
+  <aside class="stack sticky">
+    <section class="card card-pad stack">
+      <div class="row-between"><h2>Tracking</h2><span class="live-dot" data-live-indicator>Connecting</span></div>
+      {{ timeline(order.timeline) }}
+      {% if order.delivery and order.delivery.partner_name %}
+      <p class="small muted">Your rider: <span class="strong">{{ order.delivery.partner_name }}</span> ({{ order.delivery.vehicle_type }})</p>
+      {% elif order.status == 'ready_for_pickup' %}<p class="small muted">Finding a delivery partner…</p>{% endif %}
+    </section>
+    {{ privacy_note('The store sees "' ~ order.delivery_name.split()[0] ~ '" and your delivery area. Your full address and phone are visible only to your rider during delivery.') }}
+  </aside>
+</div>
+</div>
+{% endblock %}
