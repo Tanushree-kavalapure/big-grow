@@ -31,6 +31,8 @@ def create_app(config_name=None, overrides=None):
     register_db(app)
     ensure_database(app)
     register_security(app)
+    from modules import external_access
+    external_access.configure(app)
     init_realtime(app)
 
     app.before_request(load_current_user)

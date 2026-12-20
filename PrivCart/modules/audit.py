@@ -30,7 +30,7 @@ def log_event(action, entity_type=None, entity_id=None, details=None, outcome="s
     actor_role = actor["role"] if actor else None
     ip = ua = None
     if has_request_context():
-        ip = request.headers.get("X-Forwarded-For", request.remote_addr)
+        ip = request.remote_addr  # proxy headers are applied (or stripped) by modules/external_access.py
         ua = (request.user_agent.string or "")[:255]
     event_id = new_public_id()
     db = get_db()

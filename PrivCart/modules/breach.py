@@ -143,7 +143,7 @@ def security_audit_feed(limit=50, entity_ref=None):
 # ---------------------------------------------------------------------------
 
 def _client_ip():
-    return request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    return request.remote_addr or "unknown"  # set from trusted proxy headers only (modules/external_access.py)
 
 
 def _tracked():

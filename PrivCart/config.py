@@ -59,6 +59,8 @@ class Config:
     SHOW_DEMO_ACCOUNTS = True
 
     SOCKETIO_ASYNC_MODE = "threading"
+    SOCKETIO_CORS_ORIGINS = None         # None = same-origin only (checked against Host / X-Forwarded-*)
+    TRUST_LOCAL_PROXY = False
 
     # CodeBharat PS6 dataset (see database/dataset_import.py).
     DATASET_DIR = os.environ.get("PRIVCART_DATASET_DIR", os.path.join(BASE_DIR, "datasets"))
@@ -83,6 +85,16 @@ class DevelopmentConfig(Config):
     DEBUG = True
 
 
+class ExternalConfig(Config):
+    """Serving to other devices (LAN / Cloudflare Tunnel). Debug off, demo database, no demo credentials shown."""
+    DEBUG = False
+    SHOW_DEMO_ACCOUNTS = False
+    TRUST_LOCAL_PROXY = True             # honour X-Forwarded-* only from cloudflared on this machine
+    DATABASE = os.environ.get("PRIVCART_DATABASE", os.path.join(INSTANCE_DIR, "external-demo.db"))
+    AUTO_SEED_DEMO = True
+    AUTO_IMPORT_DATASET = False          # never put imported customer records on an exposed server
+
+
 class TestingConfig(Config):
     TESTING = True
     SECRET_KEY = "test-secret-key"
@@ -103,6 +115,7 @@ CONFIGS = {
     "development": DevelopmentConfig,
     "testing": TestingConfig,
     "production": ProductionConfig,
+    "external": ExternalConfig,
 }
 
 

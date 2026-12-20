@@ -82,6 +82,10 @@ python app.py                   # http://127.0.0.1:5000 (Socket.IO + background 
 
 `python app.py` runs the Socket.IO development server with the background worker. For production, run behind a reverse proxy over HTTPS with `PRIVCART_ENV=production` and a fixed `PRIVCART_SECRET_KEY`. Either keep `PRIVCART_BACKGROUND_JOBS=1` on a single process, or set it to `0` and schedule `process-erasures` and `run-retention` with cron.
 
+### Access from other devices
+
+To open PrivCart from other laptops on the same Wi-Fi, or from anywhere over a temporary HTTPS Cloudflare Tunnel, use `python serve.py --lan` / `scripts\windows\start-lan.bat` or `scripts\windows\start-tunnel.bat`. These always run with debug off, use a demo-only database and generate random passwords. See **[docs/EXTERNAL_ACCESS.md](docs/EXTERNAL_ACCESS.md)** for setup, shutdown and troubleshooting.
+
 ### Demo accounts (local development only)
 
 | Role | Email | Password |

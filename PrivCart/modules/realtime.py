@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 def init_realtime(app):
     socketio.init_app(app, async_mode=app.config.get("SOCKETIO_ASYNC_MODE", "threading"),
-                      manage_session=False, cors_allowed_origins=[])
+                      manage_session=False, cors_allowed_origins=app.config.get("SOCKETIO_CORS_ORIGINS"))
 
 
 @socketio.on("connect")
