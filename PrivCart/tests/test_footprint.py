@@ -40,7 +40,11 @@ def test_footprint_discovers_real_locations_with_real_counts(customer, app):
     # Nothing is present that has no records behind it.
     for absent in ("recommendation_cache", "analytics_store", "maproute", "mailbridge", "shopping_preferences"):
         assert absent not in nodes, absent
-    assert fp["summary"]["records"] == sum(e["records"] for e in entries.values())
+    rows = {}
+    for (loc, _), e in entries.items():
+        rows[loc] = max(rows.get(loc, 0), e["records"])
+    assert fp["summary"]["records"] == sum(rows.values())  # rows, not row x category
+    assert nodes["orders"]["records"] == n_orders and nodes["addresses"]["records"] == 2
     assert {"pending_erasure", "erased"}.isdisjoint({s["code"] for s in fp["statuses"]})
 
 
@@ -153,13 +157,13 @@ def test_admin_footprint_search_without_raw_personal_data(admin, customer, app):
     assert admin.get("/api/admin/footprint?customer=CUS-NOPE00").status_code == 404
     rows = data(admin.get(f"/api/admin/lineage?customer={code}&category=address"))
     assert rows and {r["category"] for r in rows} == {"address"}
-    locs = data(admin.get("/api/admin/storage-locations?layer=orders"))
-    assert {loc["code"] for loc in locs} == {"orders", "order_items"}
-    assert all(loc["records"] >= 1 for loc in locs)
+    locs = {loc["code"]: loc for loc in data(admin.get("/api/admin/storage-locations?layer=orders"))}
+    assert set(locs) == {"orders", "order_items", "legacy_orders"}
+    assert locs["orders"]["records"] >= 1 and locs["order_items"]["records"] >= 1
     third = data(admin.get("/api/admin/storage-locations?kind=third_party"))
     assert {loc["code"] for loc in third} == {"maproute", "mailbridge"}
     summary = data(admin.get("/api/admin/footprint"))
-    assert summary["storage_locations"] == 12 and summary["records"] > 0
+    assert summary["storage_locations"] == 20 and summary["records"] > 0
     assert customer.get(f"/api/admin/footprint?customer={code}").status_code == 403
 
 

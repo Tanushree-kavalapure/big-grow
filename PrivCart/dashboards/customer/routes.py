@@ -82,9 +82,12 @@ def confirmation(checkout_ref):
 @bp.route("/customer/orders")
 def orders_page():
     all_orders = orders.list_customer_orders(g.user["id"])
+    imported = rows_to_dicts(query_all(
+        "SELECT source_order_id, item, amount, status, ship_address, ship_phone, created_at FROM legacy_orders"
+        " WHERE user_id = ? AND source_code = 'shop_db.orders' ORDER BY created_at DESC", (g.user["id"],)))
     return render_template("customer/orders.html",
                            current=[o for o in all_orders if o["is_active"]],
-                           previous=[o for o in all_orders if not o["is_active"]])
+                           previous=[o for o in all_orders if not o["is_active"]], imported=imported)
 
 
 @bp.route("/customer/orders/<order_number>")
@@ -109,7 +112,13 @@ def notifications_page():
 
 @bp.route("/customer/profile")
 def profile_page():
-    return render_template("customer/profile.html", profile=_customer_profile(), addresses=_addresses())
+    tickets = rows_to_dicts(query_all(
+        "SELECT source_ticket_id, subject, message, created_at FROM support_tickets WHERE user_id = ?"
+        " ORDER BY created_at DESC", (g.user["id"],)))
+    identity = query_one("SELECT external_id, source_system, source_created_at FROM external_identities"
+                         " WHERE user_id = ?", (g.user["id"],))
+    return render_template("customer/profile.html", profile=_customer_profile(), addresses=_addresses(),
+                           tickets=tickets, identity=identity, minor=consent.is_minor(g.user["id"]))
 
 
 @bp.route("/customer/privacy")
@@ -126,6 +135,7 @@ def privacy_page():
         "customer/privacy.html", profile=_customer_profile(), groups=list(groups.values()),
         optional=[p for p in prefs if p["optional"]], history=consent.history(uid, 100), footprint=fp,
         preferences=personalisation.get_preferences(uid), categories=catalog.list_categories(),
+        minor=consent.is_minor(uid),
         address_count=query_value("SELECT COUNT(*) FROM addresses WHERE user_id = ? AND is_deleted = 0", (uid,), 0),
         order_count=query_value("SELECT COUNT(*) FROM orders WHERE customer_id = ?", (uid,), 0))
 

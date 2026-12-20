@@ -19,6 +19,7 @@
 <div data-region="privacy" class="stack-lg">
 <section id="permissions" class="stack">
   <div class="row-between"><h2>Optional permissions</h2><span class="small muted">Each one is separate. Off until you turn it on.</span></div>
+  {% if minor %}<div class="alert alert-warn small">Your date of birth shows you are under 18. Tracking, profiling and marketing are switched off for under-18s and can't be turned on without verifiable parental consent.</div>{% endif %}
   <div class="grid grid-2">
     {% for p in optional %}
     <article class="card consent-card {{ 'is-on' if p.permitted }}">
@@ -26,7 +27,7 @@
         <div class="row-between">
           <div><span class="eyebrow">{{ p.category_label }}</span><h3>{{ p.title }}</h3></div>
           <label class="toggle" title="{{ 'Withdraw' if p.permitted else 'Grant' }} {{ p.title }}">
-            <input type="checkbox" {{ 'checked' if p.permitted }} data-toggle-url="#" data-on-url="/api/consent/{{ p.code }}/grant" data-off-url="/api/consent/{{ p.code }}/withdraw" data-success-message="{{ p.title }}: permission granted" data-off-message="{{ p.title }}: permission withdrawn" aria-label="{{ p.title }}">
+            <input type="checkbox" {{ 'checked' if p.permitted }} {{ 'disabled' if p.status == 'restricted_minor' }} data-toggle-url="#" data-on-url="/api/consent/{{ p.code }}/grant" data-off-url="/api/consent/{{ p.code }}/withdraw" data-success-message="{{ p.title }}: permission granted" data-off-message="{{ p.title }}: permission withdrawn" aria-label="{{ p.title }}">
             <span class="track"></span>
           </label>
         </div>
@@ -34,7 +35,7 @@
         <p class="xsmall muted">{{ p.why_collected }}</p>
         {% if p.withdraw_effect %}<p class="xsmall"><span class="strong">If off:</span> {{ p.withdraw_effect }}</p>{% endif %}
         <div class="consent-meta xsmall muted">
-          <span>Status: <span class="strong {{ 'text-ok' if p.permitted }}">{{ 'Granted' if p.permitted else ('Withdrawn' if p.status == 'withdrawn' else 'Not granted') }}</span></span>
+          <span>Status: <span class="strong {{ 'text-ok' if p.permitted }}">{{ 'Granted' if p.permitted else ('Withdrawn' if p.status == 'withdrawn' else 'Not available under 18' if p.status == 'restricted_minor' else 'Not granted') }}</span></span>
           <span>Version {{ p.version or p.current_version }}{% if p.stale %} (update needed){% endif %}</span>
           <span>{% if p.changed_at %}Changed {{ p.changed_at|dt }}{% else %}Never changed{% endif %}</span>
         </div>

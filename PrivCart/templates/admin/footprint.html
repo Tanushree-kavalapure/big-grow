@@ -17,6 +17,7 @@
   </section>
 
   {% if fp %}
+  {% if fp.customer.source_ref or fp.customer.minor %}<div class="row wrap">{% if fp.customer.source_ref %}<span class="badge badge-info plain">Imported from PS6 shop · {{ fp.customer.source_ref }}</span>{% endif %}{% if fp.customer.minor %}<span class="badge badge-warn plain">Under 18 · optional processing blocked</span>{% endif %}</div>{% endif %}
   <div class="grid grid-4">
     <div class="card kpi"><div class="kpi-label">Locations for {{ fp.customer.customer_ref }}</div><div class="kpi-value">{{ fp.summary.storage_locations }}</div></div>
     <div class="card kpi"><div class="kpi-label">Records</div><div class="kpi-value">{{ fp.summary.records }}</div></div>
@@ -53,6 +54,24 @@
       </div>
     </section>
   </div>
+
+  {% if platform.dataset_sources %}
+  <section class="card">
+    <div class="card-head"><h2>Imported data sources</h2><span class="small muted">CodeBharat PS6 shop dataset · every record kept with all fields</span></div>
+    <div class="table-wrap">
+      <table class="table table-compact small">
+        <thead><tr><th>Source</th><th>File</th><th>Stored as</th><th class="right">Records</th><th class="right">Linked to customers</th><th>SHA-256</th><th>Imported</th></tr></thead>
+        <tbody>
+        {% for s in platform.dataset_sources %}
+          <tr><td class="mono">{{ s.source_code }}</td><td class="mono xsmall">{{ s.file_path }}</td><td>{{ s.location_code.replace('_', ' ') }}</td>
+            <td class="num">{{ s.record_count }}</td><td class="num">{{ s.linked_count }}{% if s.linked_count < s.record_count %} <span class="badge badge-warn plain">{{ s.record_count - s.linked_count }} unlinked</span>{% endif %}</td>
+            <td class="mono xsmall muted" title="{{ s.file_sha256 }}">{{ s.file_sha256[:12] }}…</td><td class="nowrap">{{ s.imported_at|dt }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
 
   <section class="card">
     <div class="card-head"><h2>Access relationships</h2><span class="small muted">From recorded data access</span></div>

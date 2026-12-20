@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS customer_profiles (
     customer_code       TEXT    NOT NULL UNIQUE,      -- stable internal customer ID, e.g. CUS-7K2M9Q
     preferred_name      TEXT,
     preferred_contact   TEXT    NOT NULL DEFAULT 'email' CHECK (preferred_contact IN ('email', 'phone')),
+    date_of_birth       TEXT,                         -- ISO date; drives children's-data rules
     created_at          TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT    NOT NULL DEFAULT (datetime('now'))
 );
@@ -409,7 +410,8 @@ CREATE TABLE IF NOT EXISTS data_inventory (
     name            TEXT    NOT NULL,
     kind            TEXT    NOT NULL CHECK (kind IN ('storage', 'service', 'third_party')),
     layer           TEXT    NOT NULL CHECK (layer IN ('primary_database', 'customer_profile', 'orders', 'deliveries',
-                        'cache', 'analytics', 'notifications', 'dashboard', 'third_party', 'security')),
+                        'cache', 'analytics', 'notifications', 'dashboard', 'third_party', 'security',
+                        'support', 'marketing', 'logs', 'exports', 'backups')),
     tier            INTEGER NOT NULL,                 -- graph column: 1 primary, 2 consumers, 3 connected services
     source_table    TEXT,
     dashboard       TEXT,                             -- related dashboard, if any
@@ -452,3 +454,126 @@ CREATE TABLE IF NOT EXISTS data_access_records (
 );
 CREATE INDEX IF NOT EXISTS idx_access_subject ON data_access_records(subject_user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_access_service ON data_access_records(service_code);
+
+-- ===========================================================================
+-- Imported dataset (CodeBharat PS6 shop, datasets/). Records are kept with
+-- every original field, linked to the PrivCart customer they belong to.
+-- ===========================================================================
+
+-- One row per imported file/table, with a checksum for provenance.
+CREATE TABLE IF NOT EXISTS dataset_sources (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL UNIQUE,          -- e.g. 'shop_db.orders', 'analytics_2026-01'
+    location_code   TEXT    NOT NULL,                 -- data_inventory code the rows belong to
+    file_path       TEXT    NOT NULL,                 -- path relative to the dataset folder
+    file_sha256     TEXT    NOT NULL,
+    record_count    INTEGER NOT NULL,
+    linked_count    INTEGER NOT NULL DEFAULT 0,       -- records matched to a PrivCart customer
+    imported_at     TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Original identifiers of imported customers (e.g. user_402).
+CREATE TABLE IF NOT EXISTS external_identities (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source_system   TEXT    NOT NULL,
+    external_id     TEXT    NOT NULL,
+    phone_normalised TEXT,
+    source_created_at TEXT,
+    credentials     TEXT    NOT NULL DEFAULT 'not_set' CHECK (credentials IN ('not_set', 'set')),
+    imported_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (source_system, external_id),
+    UNIQUE (user_id, source_system)
+);
+
+-- Copies of customer records outside the primary database (users backup).
+CREATE TABLE IF NOT EXISTS legacy_user_records (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    external_user_id TEXT   NOT NULL,
+    name            TEXT, email TEXT, phone TEXT, dob TEXT, city TEXT, pincode TEXT, address TEXT,
+    created_at      TEXT,
+    UNIQUE (source_code, external_user_id)
+);
+
+-- Orders from shop.db and from the orders export file.
+CREATE TABLE IF NOT EXISTS legacy_orders (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,
+    source_order_id INTEGER NOT NULL,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    external_user_id TEXT   NOT NULL,
+    item            TEXT,
+    amount          INTEGER,                          -- rupees, as in the source
+    status          TEXT,
+    ship_address    TEXT,
+    ship_phone      TEXT,                             -- original format kept
+    ship_phone_normalised TEXT,
+    created_at      TEXT,
+    UNIQUE (source_code, source_order_id)
+);
+CREATE INDEX IF NOT EXISTS idx_legacy_orders_user ON legacy_orders(user_id);
+
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,
+    source_ticket_id INTEGER NOT NULL,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    external_user_id TEXT   NOT NULL,
+    subject         TEXT,
+    message         TEXT,
+    created_at      TEXT,
+    pii_categories  TEXT    NOT NULL DEFAULT '[]',    -- personal data found inside the free text
+    UNIQUE (source_code, source_ticket_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_user ON support_tickets(user_id);
+
+CREATE TABLE IF NOT EXISTS legacy_marketing_list (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,
+    row_number      INTEGER NOT NULL,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    email           TEXT, name TEXT, phone TEXT, segment TEXT,
+    match_method    TEXT    NOT NULL,                 -- how the row was linked to a customer
+    UNIQUE (source_code, row_number)
+);
+CREATE INDEX IF NOT EXISTS idx_mkt_user ON legacy_marketing_list(user_id);
+
+CREATE TABLE IF NOT EXISTS legacy_analytics_events (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,
+    position        INTEGER NOT NULL,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    external_user_id TEXT,
+    event           TEXT, device TEXT, phone_hash_hint TEXT, city TEXT, ts TEXT,
+    UNIQUE (source_code, position)
+);
+CREATE INDEX IF NOT EXISTS idx_legacy_analytics_user ON legacy_analytics_events(user_id);
+
+CREATE TABLE IF NOT EXISTS legacy_session_cache (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    external_user_id TEXT   NOT NULL,
+    name            TEXT, email TEXT,
+    cart            TEXT    NOT NULL,                 -- JSON list, as in the source
+    UNIQUE (source_code, external_user_id)
+);
+
+-- Every line of app.log and access.log: parsed fields plus the raw line.
+CREATE TABLE IF NOT EXISTS legacy_log_entries (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,
+    line_number     INTEGER NOT NULL,
+    logged_at       TEXT,
+    level           TEXT,
+    event           TEXT,
+    user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    external_user_id TEXT,
+    fields          TEXT    NOT NULL,                 -- JSON of every key=value on the line
+    raw_line        TEXT    NOT NULL,
+    pii_categories  TEXT    NOT NULL DEFAULT '[]',
+    UNIQUE (source_code, line_number)
+);
+CREATE INDEX IF NOT EXISTS idx_legacy_log_user ON legacy_log_entries(user_id);

@@ -48,7 +48,7 @@
           <td>{{ r.purpose_title or '—' }}<div class="xsmall muted">{{ (r.lawful_basis or '').replace('_', ' ') }}</div></td>
           <td>{{ r.accessing_services|join(', ') or '—' }}</td>
           <td>{{ r.dashboard or '—' }}</td>
-          <td><span class="badge plain {{ 'badge-ok' if r.consent_status == 'granted' else 'badge-warn' if r.consent_status == 'withdrawn' else '' }}">{{ r.consent_status.replace('_', ' ') }}</span></td>
+          <td><span class="badge plain {{ 'badge-ok' if r.consent_status == 'granted' else 'badge-warn' if r.consent_status in ('withdrawn', 'not_granted', 'restricted_minor') else '' }}">{{ r.consent_status.replace('_', ' ') }}</span></td>
           <td class="xsmall">{{ r.retention or '—' }}</td>
           <td class="num">{{ r.records }}</td>
           <td>{{ status_badge(r.status, r.status_label) }}</td>

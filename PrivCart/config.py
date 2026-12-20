@@ -60,6 +60,10 @@ class Config:
 
     SOCKETIO_ASYNC_MODE = "threading"
 
+    # CodeBharat PS6 dataset (see database/dataset_import.py).
+    DATASET_DIR = os.environ.get("PRIVCART_DATASET_DIR", os.path.join(BASE_DIR, "datasets"))
+    AUTO_IMPORT_DATASET = os.environ.get("PRIVCART_AUTO_IMPORT_DATASET", "1") == "1"
+
 
 class DevelopmentConfig(Config):
     DEBUG = True
@@ -69,6 +73,7 @@ class TestingConfig(Config):
     TESTING = True
     SECRET_KEY = "test-secret-key"
     AUTO_SEED_DEMO = True
+    AUTO_IMPORT_DATASET = False  # tests import explicitly
 
 
 class ProductionConfig(Config):

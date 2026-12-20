@@ -27,6 +27,8 @@
       <dl class="dl">
         <dt>Customer ID</dt><dd class="mono">{{ profile.customer_code }}</dd>
         <dt>Member since</dt><dd>{{ current_user.created_at|dt('date') }}</dd>
+        {% if profile.date_of_birth %}<dt>Date of birth</dt><dd>{{ profile.date_of_birth }}{% if minor %} <span class="badge badge-warn plain">Under 18</span>{% endif %}</dd>{% endif %}
+        {% if identity %}<dt>Imported from</dt><dd>PS6 shop · <span class="mono">{{ identity.external_id }}</span></dd>{% endif %}
         <dt>Last sign-in</dt><dd>{{ current_user.last_login_at|dt }}</dd>
       </dl>
       <form class="stack" data-api-form data-method="POST" action="/api/account/password" data-success="none" data-success-message="Password updated" data-reset>
@@ -63,5 +65,14 @@
   </div>
   {% else %}<div class="empty small">No saved addresses yet.</div>{% endif %}
 </section>
+{% if tickets %}
+<div class="spacer"></div>
+<section class="card">
+  <div class="card-head"><h2>Support requests</h2><span class="small muted">{{ tickets|length }} imported</span></div>
+  {% for t in tickets %}
+  <div class="line-item"><span class="badge plain">#{{ t.source_ticket_id }}</span><div class="info"><div class="strong">{{ t.subject }}</div><div class="small muted">{{ t.message }}</div></div><span class="xsmall muted nowrap">{{ t.created_at[:10] }}</span></div>
+  {% endfor %}
+</section>
+{% endif %}
 {% include "customer/_address_dialog.html" %}
 {% endblock %}

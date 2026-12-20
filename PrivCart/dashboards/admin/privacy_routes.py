@@ -133,5 +133,3 @@ def api_lineage():
 @permission_required("admin:footprint:read")
 def api_storage_locations():
     return ok(footprint.storage_locations(request.args.get("layer") or None, request.args.get("kind") or None))
-
-

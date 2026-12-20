@@ -149,6 +149,45 @@ New tables: `consent_purposes`, `consent_audit_logs`, `data_inventory`, `data_li
 `cache_entries`, `analytics_events`, `notifications` and `third_party_shares`. Existing databases are
 upgraded in place on start-up, and pre-existing consent records are chained into the audit log.
 
+## Imported dataset (CodeBharat PS6 shop)
+
+`datasets/` holds a separate shop application's data: 500 customers and every place their data
+spread to. `database/dataset_import.py` imports **every record with every field**. Each record is
+linked to the PrivCart customer it belongs to, and a SHA-256 checksum of each source file is kept in
+`dataset_sources`. Nothing is invented. PrivCart doesn't generate a business, password or consent
+decision the source never had. The source files are only read, never modified.
+
+| Source | Records | Stored in PrivCart | Notes |
+|---|---|---|---|
+| `shop.db` users | 500 | `users` + `customer_profiles` (date of birth) + `addresses`; `external_identities` keeps `user_NNN` and the original `created_at` | Native customers; searchable by `user_402` |
+| `shop.db` orders | 1,037 | `legacy_orders` (`shop_db.orders`) | Original phone format kept, plus a normalised copy |
+| `shop.db` tickets | 191 | `support_tickets` | Personal data found inside the free text is tagged (phone, email, address, health) |
+| `shop.db` marketing_list | 361 | `legacy_marketing_list` | Linked by email. **Not treated as consent**: no proof of opt-in |
+| `logs/app.log` | 1,289 lines | `legacy_log_entries` (parsed fields + raw line) | 61 `login_failed` lines also go to `audit_logs` (IP only) |
+| `logs/access.log` | 300 lines | `legacy_log_entries` | Each staff read also goes to `data_access_records` (5 categories each) |
+| `data/analytics/*.json` | 440 events | `legacy_analytics_events` | `phone_hash_hint` is an unhashed phone; flagged as phone data |
+| `data/exports/*.json` | 1,037 | `legacy_orders` (`orders_export_2026-11`) | A second copy of every order |
+| `data/cache/*.json` | 81 | `legacy_session_cache` | |
+| `data/backups/*.json` | 500 | `legacy_user_records` | A second copy of every customer |
+
+The same person appears in four phone formats (`9999912402`, `+91 99999 12402`, `099999-12402`,
+`+91-9999912402`). Records are linked by source user id, then email, then normalised phone, and each
+link is checked against the customer's own number. All 5,736 records link with no mismatches.
+
+**What the data now does in PrivCart:**
+- **Footprint:** each source is its own storage location (orders, support, marketing, logs, analytics, cache, exports, backups, staff console). A customer's footprint shows all of them with real counts.
+- **Marketing list:** copies held without consent show as **Restricted**.
+- **Staff reads:** the PS6 staff reads in `access.log` appear as access relationships.
+- **Children's data:** 45 imported customers are under 18. Optional purposes (tracking, profiling, analytics, marketing) are blocked for them and can't be granted, in line with DPDP Act s.9. Verifiable parental consent is not implemented.
+- **Customer view:** imported customers see their PS6 orders and support requests in their own dashboard.
+
+```bash
+flask --app app import-dataset                      # idempotent; also runs automatically on first start
+flask --app app set-password user_402               # imported accounts have no password until you set one
+```
+
+Set `PRIVCART_AUTO_IMPORT_DATASET=0` to skip the automatic import.
+
 ## Order lifecycle
 
 ```
@@ -229,7 +268,7 @@ cd PrivCart
 python -m pytest
 ```
 
-The suite (68 tests) covers consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
+The suite (81 tests) covers the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
 credentials, CSRF, role restrictions and ownership checks, catalogue, cart,
 checkout and stock, business order handling and inventory, delivery
 assignment, decline, claim and status flow, data minimisation for businesses

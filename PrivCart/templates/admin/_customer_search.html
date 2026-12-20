@@ -1,6 +1,6 @@
 <form class="row wrap" method="get" action="{{ action }}" role="search">
   <label class="sr-only" for="cust-ref">Customer internal ID</label>
-  <input class="input grow mono" id="cust-ref" name="customer" value="{{ ref }}" placeholder="Customer internal ID, e.g. CUS-7K2M9Q" autocomplete="off">
+  <input class="input grow mono" id="cust-ref" name="customer" value="{{ ref }}" placeholder="Customer internal ID (CUS-7K2M9Q) or imported source ID (user_402)" autocomplete="off">
   <button class="btn btn-primary" type="submit">Look up</button>
   {% if ref %}<a class="btn btn-ghost" href="{{ action }}">Clear</a>{% endif %}
 </form>

@@ -42,5 +42,22 @@
     </div>
     {% else %}<div class="card empty small">No previous orders yet.</div>{% endif %}
   </section>
+  {% if imported %}
+  <section class="stack">
+    <div class="row-between"><h2>Imported order history</h2><span class="small muted">From your PS6 shop account · {{ imported|length }} order{{ '' if imported|length == 1 else 's' }}</span></div>
+    <div class="card table-wrap">
+      <table class="table">
+        <thead><tr><th>Order</th><th>Item</th><th>Placed</th><th>Status</th><th>Shipped to</th><th class="right">Amount</th></tr></thead>
+        <tbody>
+        {% for o in imported %}
+          <tr><td class="mono">#{{ o.source_order_id }}</td><td>{{ o.item }}</td><td class="nowrap">{{ o.created_at[:10] }}</td>
+            <td><span class="badge {{ 'badge-ok' if o.status == 'delivered' else 'badge-bad' if o.status == 'cancelled' else 'badge-info' }}">{{ o.status.capitalize() }}</span></td>
+            <td class="small">{{ o.ship_address }}<div class="xsmall muted">{{ o.ship_phone }}</div></td><td class="num">₹{{ "{:,}".format(o.amount) }}.00</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

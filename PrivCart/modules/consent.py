@@ -166,11 +166,41 @@ def current_records(user_id):
     return {r["purpose"]: r for r in rows}
 
 
-def _effective(purpose, record, account_created_at):
+ADULT_AGE = 18
+
+
+def age_on(dob, today=None):
+    """Whole years between an ISO date of birth and today (UTC)."""
+    from datetime import date, datetime, timezone
+    try:
+        born = date.fromisoformat(str(dob)[:10])
+    except (TypeError, ValueError):
+        return None
+    today = today or datetime.now(timezone.utc).date()
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def is_minor(user_id):
+    """True if the customer's recorded date of birth makes them under 18."""
+    row = query_one("SELECT date_of_birth FROM customer_profiles WHERE user_id = ?", (user_id,))
+    if row is None or not row["date_of_birth"]:
+        return False
+    age = age_on(row["date_of_birth"])
+    return age is not None and age < ADULT_AGE
+
+
+def _effective(purpose, record, account_created_at, minor=False):
     """Turn a purpose plus the latest record into the status shown and enforced."""
     if not purpose["is_optional"]:
         return {"status": "required", "permitted": True, "changed_at": account_created_at,
                 "version": purpose["version"], "stale": False}
+    if minor:
+        # DPDP Act s.9: no tracking, behavioural monitoring or targeted advertising
+        # of children. Verifiable parental consent is not implemented, so optional
+        # purposes stay off for under-18s whatever the records say.
+        return {"status": "restricted_minor", "permitted": False,
+                "changed_at": record["recorded_at"] if record else None,
+                "version": record["policy_version"] if record else None, "stale": False}
     if record is None:
         return {"status": NOT_SET, "permitted": False, "changed_at": None, "version": None, "stale": False}
     stale = record["status"] == "granted" and record["policy_version"] != purpose["version"]
@@ -183,9 +213,10 @@ def preferences(user):
     from database.reference_data import DATA_CATEGORIES
     records = current_records(user["id"])
     labels = _service_labels()
+    minor = is_minor(user["id"])
     out = []
     for p in list_purposes():
-        state = _effective(p, records.get(p["code"]), user["created_at"])
+        state = _effective(p, records.get(p["code"]), user["created_at"], minor)
         out.append({
             "code": p["code"], "data_category": p["data_category"],
             "category_label": DATA_CATEGORIES.get(p["data_category"], (p["data_category"],))[0],
@@ -204,7 +235,8 @@ def permissions(user_id):
     if user is None:
         return {}
     records = current_records(user_id)
-    return {p["code"]: (bool(user["is_active"]) and _effective(p, records.get(p["code"]), None)["permitted"])
+    minor = is_minor(user_id)
+    return {p["code"]: (bool(user["is_active"]) and _effective(p, records.get(p["code"]), None, minor)["permitted"])
             for p in list_purposes(visible_only=False)}
 
 
@@ -218,6 +250,8 @@ def is_permitted(user_id, purpose_code):
         return False
     if not purpose["is_optional"]:
         return True
+    if is_minor(user_id):
+        return False
     record = query_one("SELECT status, policy_version FROM consent_records WHERE user_id = ? AND purpose = ?"
                        " ORDER BY id DESC LIMIT 1", (user_id, purpose_code))
     return bool(record) and record["status"] == "granted" and record["policy_version"] == purpose["version"]
@@ -260,6 +294,9 @@ def set_consent(user, purpose_code, grant, *, actor=None, source="privacy_centre
                        "cannot be switched off here. Account deletion will be available in the Privacy Centre.",
                        409, "not_optional")
     new_status = "granted" if grant else "withdrawn"
+    if grant and is_minor(user["id"]):
+        raise ApiError("Optional data processing isn't available for customers under 18 without verifiable "
+                       "parental consent.", 409, "minor_restricted")
     if db.in_transaction:
         db.commit()
     db.execute("BEGIN IMMEDIATE")  # serialise writers so the hash chain stays linear

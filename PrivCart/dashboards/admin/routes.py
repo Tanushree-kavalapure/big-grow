@@ -60,8 +60,10 @@ def platform_stats():
 
 def list_users(role=None, q=None):
     sql = """SELECT u.id, u.public_id, u.email, u.full_name, u.role, u.is_active, u.created_at, u.last_login_at,
-                    cp.customer_code, bp.business_code, bp.business_name, dp.partner_code
+                    cp.customer_code, cp.date_of_birth, bp.business_code, bp.business_name, dp.partner_code,
+                    ei.external_id
              FROM users u
+             LEFT JOIN external_identities ei ON ei.user_id = u.id
              LEFT JOIN customer_profiles cp ON cp.user_id = u.id
              LEFT JOIN business_profiles bp ON bp.user_id = u.id
              LEFT JOIN delivery_partners dp ON dp.user_id = u.id"""
@@ -70,8 +72,9 @@ def list_users(role=None, q=None):
         where.append("u.role = ?")
         params.append(role)
     if q:
-        where.append("(u.email LIKE ? OR u.full_name LIKE ? OR cp.customer_code LIKE ? OR bp.business_name LIKE ?)")
-        params += [f"%{q}%"] * 4
+        where.append("(u.email LIKE ? OR u.full_name LIKE ? OR cp.customer_code LIKE ? OR bp.business_name LIKE ?"
+                     " OR ei.external_id LIKE ?)")
+        params += [f"%{q}%"] * 5
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY u.created_at DESC, u.id DESC"

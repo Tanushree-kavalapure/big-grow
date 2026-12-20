@@ -60,7 +60,24 @@ def rows_to_dicts(rows):
 
 # Schema ----------------------------------------------------------------------
 
+def _migrate(conn):
+    """Bring databases created by earlier versions up to the current schema."""
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "customer_profiles" in tables:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(customer_profiles)")}
+        if "date_of_birth" not in cols:
+            conn.execute("ALTER TABLE customer_profiles ADD COLUMN date_of_birth TEXT")
+    if "data_inventory" in tables:
+        ddl = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'data_inventory'").fetchone()[0]
+        if "'backups'" not in ddl:
+            # Pure reference tables: rebuilt from database/reference_data.py.
+            conn.execute("DROP TABLE IF EXISTS data_lineage")
+            conn.execute("DROP TABLE data_inventory")
+    conn.commit()
+
+
 def init_schema(conn):
+    _migrate(conn)
     with open(SCHEMA_PATH, encoding="utf-8") as fh:
         conn.executescript(fh.read())
     conn.commit()
@@ -81,6 +98,12 @@ def ensure_database(app):
         if empty and app.config.get("AUTO_SEED_DEMO"):
             from database.seed import seed_demo_data
             seed_demo_data(conn)
+        dataset_dir = app.config.get("DATASET_DIR")
+        if (app.config.get("AUTO_IMPORT_DATASET") and dataset_dir and os.path.exists(os.path.join(dataset_dir, "shop.db"))
+                and conn.execute("SELECT 1 FROM dataset_sources WHERE source_code = 'shop_db.users'").fetchone() is None):
+            from database.dataset_import import import_dataset
+            report = import_dataset(conn, dataset_dir)
+            app.logger.info("Imported dataset: %s", {s["source"]: s["records"] for s in report["sources"]})
     finally:
         conn.close()
 
@@ -108,3 +131,39 @@ def register_db(app):
         finally:
             conn.close()
         click.echo(f"Database ready at {path}")
+
+    @app.cli.command("import-dataset")
+    @click.option("--path", "dataset_dir", default=None, help="Dataset folder (default: config DATASET_DIR).")
+    def import_dataset_command(dataset_dir):
+        """Import the PS6 shop dataset (idempotent)."""
+        from database.dataset_import import import_dataset
+        conn = connect(app.config["DATABASE"])
+        try:
+            init_schema(conn)
+            report = import_dataset(conn, dataset_dir or app.config["DATASET_DIR"])
+        finally:
+            conn.close()
+        for s in report["sources"]:
+            click.echo(f"  {s['source']:<28} {s['records']:>5} records  {s['linked']:>5} linked  -> {s['location']}")
+        click.echo(f"Customers created: {report['customers_created']}  Warnings: {len(report['warnings'])}")
+        for w in report["warnings"][:20]:
+            click.echo(f"  ! {w}")
+
+    @app.cli.command("set-password")
+    @click.argument("ref")
+    @click.option("--password", prompt=True, hide_input=True, confirmation_prompt=True)
+    def set_password_command(ref, password):
+        """Set a password for an imported customer (by source id like user_402, or email)."""
+        from database.dataset_import import set_password
+        from modules.authentication import password_problems
+        problems = password_problems(password)
+        if problems:
+            raise click.ClickException("Password needs " + ", ".join(problems) + ".")
+        conn = connect(app.config["DATABASE"])
+        try:
+            set_password(conn, ref, password)
+        except LookupError as exc:
+            raise click.ClickException(str(exc))
+        finally:
+            conn.close()
+        click.echo(f"Password set for {ref}.")

@@ -23,7 +23,7 @@ Statuses come from records, not assumptions:
 from database.db import query_all, query_one
 from database.reference_data import DATA_CATEGORIES
 from modules.api import NotFound
-from modules.consent import list_purposes, permissions
+from modules.consent import current_records, is_minor, list_purposes, permissions
 
 STATUSES = {
     "stored": {"label": "Stored", "supported": True},
@@ -39,12 +39,14 @@ ACTIVE_DELIVERY = "('assigned','accepted','picked_up','out_for_delivery')"
 
 
 def resolve_customer(ref):
-    """Find a customer by internal ID (CUS-XXXXXX) or public UUID."""
+    """Find a customer by internal ID (CUS-XXXXXX), public UUID or imported source ID (user_402)."""
     ref = (ref or "").strip()
     row = query_one(
-        """SELECT u.id, u.public_id, u.created_at, u.is_active, cp.customer_code FROM users u
+        """SELECT u.id, u.public_id, u.created_at, u.is_active, cp.customer_code, e.external_id FROM users u
            JOIN customer_profiles cp ON cp.user_id = u.id
-           WHERE u.role = 'customer' AND (cp.customer_code = ? COLLATE NOCASE OR u.public_id = ?)""", (ref, ref))
+           LEFT JOIN external_identities e ON e.user_id = u.id
+           WHERE u.role = 'customer' AND (cp.customer_code = ? COLLATE NOCASE OR u.public_id = ?
+                                          OR e.external_id = ? COLLATE NOCASE)""", (ref, ref, ref))
     if row is None:
         raise NotFound("No customer with that ID.")
     return row
@@ -74,6 +76,8 @@ def discover(uid):
         add("users", "phone", 1 if user["phone"] else 0, live)
     add("customer_profiles", "name",
         _one("SELECT COUNT(*) FROM customer_profiles WHERE user_id = ? AND preferred_name IS NOT NULL", (uid,)), 1)
+    add("customer_profiles", "date_of_birth",
+        _one("SELECT COUNT(*) FROM customer_profiles WHERE user_id = ? AND date_of_birth IS NOT NULL", (uid,)), 1)
 
     live_addr = _one("SELECT COUNT(*) FROM addresses WHERE user_id = ? AND is_deleted = 0", (uid,))
     all_addr = _one("SELECT COUNT(*) FROM addresses WHERE user_id = ?", (uid,))
@@ -100,7 +104,9 @@ def discover(uid):
         _one(f"SELECT COUNT(*) FROM deliveries d JOIN orders o ON o.id = d.order_id WHERE o.customer_id = ?"
              f" AND d.status IN {ACTIVE_DELIVERY}", (uid,)))
     add("audit_logs", "device_data",
-        _one("SELECT COUNT(*) FROM audit_logs WHERE actor_user_id = ? AND ip_address IS NOT NULL", (uid,)), 0)
+        _one("""SELECT COUNT(*) FROM audit_logs WHERE ip_address IS NOT NULL AND (actor_user_id = ?
+                OR (entity_type = 'user' AND entity_id = (SELECT public_id FROM users WHERE id = ?)))""",
+             (uid, uid)), 0)
 
     for r in query_all("""SELECT data_category, COUNT(*) AS n,
                                  SUM(CASE WHEN expires_at > datetime('now') THEN 1 ELSE 0 END) AS live
@@ -119,7 +125,44 @@ def discover(uid):
                           FROM third_party_shares WHERE user_id = ? GROUP BY service_code, data_category""", (uid,)):
         add(r["service_code"], r["data_category"], r["n"], r["live"] or 0,
             f"{r['revoked']} share(s) revoked after consent was withdrawn" if r["revoked"] else None)
+    _discover_imported(uid, add)
     return found
+
+
+def _with_category(table, uid, category, extra=""):
+    return _one(f"SELECT COUNT(*) FROM {table} WHERE user_id = ? {extra} AND EXISTS"
+                f" (SELECT 1 FROM json_each(pii_categories) WHERE value = ?)", (uid, category))
+
+
+def _discover_imported(uid, add):
+    """Locations holding records imported from the PS6 dataset."""
+    orders = _one("SELECT COUNT(*) FROM legacy_orders WHERE user_id = ? AND source_code = 'shop_db.orders'", (uid,))
+    shipped = _one("SELECT COUNT(*) FROM legacy_orders WHERE user_id = ? AND source_code = 'shop_db.orders'"
+                   " AND status = 'shipped'", (uid,))
+    for cat in ("purchase_history", "address", "phone"):
+        add("legacy_orders", cat, orders, shipped)
+    exported = _one("SELECT COUNT(*) FROM legacy_orders WHERE user_id = ? AND source_code != 'shop_db.orders'", (uid,))
+    for cat in ("purchase_history", "address", "phone"):
+        add("legacy_orders_export", cat, exported, 0)
+    tickets = _one("SELECT COUNT(*) FROM support_tickets WHERE user_id = ?", (uid,))
+    add("support_desk", "support_messages", tickets, 0)
+    for cat in ("phone", "email", "address", "health_information", "name"):
+        add("support_desk", cat, _with_category("support_tickets", uid, cat), 0)
+    mkt = _one("SELECT COUNT(*) FROM legacy_marketing_list WHERE user_id = ?", (uid,))
+    for cat in ("name", "email", "phone", "marketing_preferences"):
+        add("legacy_marketing_list", cat, mkt, 0)
+    for cat in ("name", "phone", "address", "email", "purchase_history", "support_messages", "health_information",
+                "device_data"):
+        add("legacy_app_log", cat, _with_category("legacy_log_entries", uid, cat, "AND source_code = 'app.log'"), 0)
+    events = _one("SELECT COUNT(*) FROM legacy_analytics_events WHERE user_id = ?", (uid,))
+    for cat in ("browsing_activity", "device_data", "phone", "address"):
+        add("legacy_analytics", cat, events, 0)
+    cache = _one("SELECT COUNT(*) FROM legacy_session_cache WHERE user_id = ?", (uid,))
+    for cat in ("name", "email", "cart_contents"):
+        add("legacy_session_cache", cat, cache, 0)
+    backup = _one("SELECT COUNT(*) FROM legacy_user_records WHERE user_id = ?", (uid,))
+    for cat in ("name", "email", "phone", "date_of_birth", "address"):
+        add("legacy_users_backup", cat, backup, 0)
 
 
 def _service_access(uid):
@@ -156,6 +199,8 @@ def customer_footprint(customer, category=None, layer=None):
     inventory = {r["code"]: dict(r) for r in query_all("SELECT * FROM data_inventory ORDER BY sort_order")}
     purposes = {p["code"]: p for p in list_purposes(visible_only=False)}
     allowed = permissions(uid)
+    records = current_records(uid)
+    minor = is_minor(uid)
     lineage = [dict(r) for r in query_all("SELECT * FROM data_lineage ORDER BY id")]
     found = discover(uid)
     service_access = _service_access(uid)
@@ -180,10 +225,19 @@ def customer_footprint(customer, category=None, layer=None):
         p = purposes.get(pcode)
         consent_status = "not_applicable"
         if p is not None:
-            consent_status = ("granted" if allowed.get(pcode) else "withdrawn") if p["is_optional"] else "required"
+            if not p["is_optional"]:
+                consent_status = "required"
+            elif allowed.get(pcode):
+                consent_status = "granted"
+            elif minor:
+                consent_status = "restricted_minor"
+            elif records.get(pcode) is not None and records[pcode]["status"] == "withdrawn":
+                consent_status = "withdrawn"
+            else:
+                consent_status = "not_granted"
         if (loc, cat) in denied:
             status = "unauthorised_access"
-        elif consent_status == "withdrawn":
+        elif consent_status in ("withdrawn", "not_granted", "restricted_minor"):
             status = "restricted"
         elif info["active"]:
             status = "active_processing"
@@ -196,9 +250,13 @@ def customer_footprint(customer, category=None, layer=None):
         })
 
     # Nodes
+    rows_by_location = {}
+    for e in entries:
+        rows_by_location[e["location"]] = max(rows_by_location.get(e["location"], 0), e["records"])
+    total_rows = sum(rows_by_location.values())
     nodes = {"customer": {"id": "customer", "label": customer["customer_code"], "kind": "subject", "tier": 0,
                           "layer": "subject", "categories": sorted({e["category"] for e in entries}),
-                          "records": sum(e["records"] for e in entries), "status": "stored"}}
+                          "records": total_rows, "status": "stored"}}
     for code, inv in inventory.items():
         node_entries = [e for e in entries if e["location"] == code]
         is_service = inv["kind"] == "service"
@@ -219,7 +277,8 @@ def customer_footprint(customer, category=None, layer=None):
             "dashboard": inv["dashboard"], "description": inv["description"], "retention": inv["retention"],
             "source_table": inv["source_table"], "status": status,
             "categories": sorted({e["category"] for e in node_entries}) or svc_cats,
-            "records": sum(e["records"] for e in node_entries),
+            # One row usually holds several categories, so count rows, not row x category.
+            "records": max((e["records"] for e in node_entries), default=0),
             "entries": node_entries,
             "access": [a for a in access if a["service_code"] == code or a["location_code"] == code],
             "has_current_access": bool(service_access.get(code)),
@@ -270,13 +329,17 @@ def customer_footprint(customer, category=None, layer=None):
     present_statuses = sorted({n["status"] for n in graph["nodes"] if n["id"] != "customer"},
                               key=PRECEDENCE.index)
     return {
-        "customer": {"customer_ref": customer["customer_code"], "subject_ref": customer["public_id"]},
+        "customer": {"customer_ref": customer["customer_code"], "subject_ref": customer["public_id"],
+                     "source_ref": customer["external_id"] if "external_id" in customer.keys() else None,
+                     "minor": minor},
         "summary": {
             "storage_locations": len([n for n in nodes.values() if n["kind"] == "storage"]),
             "services": len([n for n in nodes.values() if n["kind"] != "storage" and n["id"] != "customer"]),
-            "records": sum(e["records"] for e in entries),
+            "records": total_rows,
             "categories": sorted({e["category"] for e in entries}),
             "restricted": len([e for e in entries if e["status"] == "restricted"]),
+            "imported_locations": len({e["location"] for e in entries if e["location"].startswith("legacy_")
+                                       or e["location"] == "support_desk"}),
             "unauthorised_attempts": sum(a["n"] for a in access if not a["authorized"]),
         },
         "graph": graph,
@@ -356,6 +419,14 @@ def storage_locations(layer=None, kind=None):
         "notification_store": _one("SELECT COUNT(*) FROM notifications", ()),
         "maproute": _one("SELECT COUNT(*) FROM third_party_shares WHERE service_code = 'maproute'", ()),
         "mailbridge": _one("SELECT COUNT(*) FROM third_party_shares WHERE service_code = 'mailbridge'", ()),
+        "legacy_orders": _one("SELECT COUNT(*) FROM legacy_orders WHERE source_code = 'shop_db.orders'", ()),
+        "legacy_orders_export": _one("SELECT COUNT(*) FROM legacy_orders WHERE source_code != 'shop_db.orders'", ()),
+        "support_desk": _one("SELECT COUNT(*) FROM support_tickets", ()),
+        "legacy_marketing_list": _one("SELECT COUNT(*) FROM legacy_marketing_list", ()),
+        "legacy_app_log": _one("SELECT COUNT(*) FROM legacy_log_entries WHERE source_code = 'app.log'", ()),
+        "legacy_analytics": _one("SELECT COUNT(*) FROM legacy_analytics_events", ()),
+        "legacy_session_cache": _one("SELECT COUNT(*) FROM legacy_session_cache", ()),
+        "legacy_users_backup": _one("SELECT COUNT(*) FROM legacy_user_records", ()),
     }
     access = {r["service_code"]: dict(r) for r in query_all(
         """SELECT service_code, COUNT(*) AS total, SUM(CASE WHEN authorized = 0 THEN 1 ELSE 0 END) AS denied,
@@ -402,7 +473,9 @@ def platform_summary():
                   COUNT(DISTINCT a.subject_user_id) AS customers, MAX(a.created_at) AS last_at
            FROM data_access_records a LEFT JOIN data_inventory i ON i.code = a.service_code
            GROUP BY a.service_code, a.data_category, a.access_type ORDER BY allowed + denied DESC""")]
+    sources = [dict(r) for r in query_all("SELECT * FROM dataset_sources ORDER BY id")]
     return {
+        "dataset_sources": sources,
         "storage_locations": len(storage),
         "locations_with_data": len([s for s in storage if s["records"]]),
         "services": len(locations) - len(storage),
