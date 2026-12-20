@@ -1,0 +1,20 @@
+{% extends "customer/_layout.html" %}
+{% block title %}Inbox{% endblock %}
+{% block body_attrs %}data-live{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Inbox</h1><p>Order updates{% if promotions_on %} and offers from stores you've ordered from{% endif %}.</p></div>
+  {% if not promotions_on %}<a class="btn btn-sm" href="{{ url_for('customer.privacy_page') }}#permissions">Offers are off · change</a>{% endif %}</div>
+<section class="card" data-region="inbox">
+  {% for n in items %}
+  <div class="line-item">
+    <span class="badge plain {{ 'badge-accent' if n.category == 'marketing' else 'badge-info' }}">{{ 'Offer' if n.category == 'marketing' else 'Order' }}</span>
+    <div class="info">
+      <div class="strong">{{ n.subject }}</div>
+      <div class="small muted">{{ n.body }}{% if n.sender %} · from {{ n.sender }}{% endif %}</div>
+    </div>
+    <span class="xsmall muted nowrap">{{ n.created_at|dt }}</span>
+    {% if n.order_number %}<a class="btn btn-sm btn-ghost" href="{{ url_for('customer.order_detail', order_number=n.order_number) }}">View</a>{% endif %}
+  </div>
+  {% else %}<div class="empty small">No messages yet.</div>{% endfor %}
+</section>
+{% endblock %}

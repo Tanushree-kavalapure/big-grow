@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, render_template, request
 
 from database.db import query_all, query_one, rows_to_dicts
-from modules import catalog, orders
+from modules import catalog, notifications, orders
 from modules.api import ApiError, Validator, json_body, ok
 from modules.authorization import current_business, permission_required, protect_blueprint
 
@@ -250,3 +250,26 @@ def api_analytics():
     data = analytics(current_business()["id"], days)
     data["inventory"].pop("attention", None)
     return ok(data)
+
+
+# Promotions (consent-gated marketing) -------------------------------------------------
+
+@bp.route("/business/promotions")
+def promotions_page():
+    biz = current_business()
+    audience = query_one("SELECT COUNT(DISTINCT customer_id) AS n FROM orders WHERE business_id = ?",
+                         (biz["id"],))["n"]
+    return render_template("business/promotions.html", biz=biz, audience=audience,
+                           campaigns=notifications.campaigns(biz["business_code"]))
+
+
+@bp.route("/api/business/promotions")
+@permission_required("business:promotions:send")
+def api_promotions():
+    return ok(notifications.campaigns(current_business()["business_code"]))
+
+
+@bp.route("/api/business/promotions", methods=["POST"])
+@permission_required("business:promotions:send")
+def api_send_promotion():
+    return ok(notifications.send_promotion(current_business(), g.user, json_body()), 201)

@@ -88,3 +88,12 @@ def notify_delivery_assigned(partner_id, order_number, delivery_id):
 
 def notify_pool_changed():
     _emit("delivery:pool", {}, "role:delivery")
+
+
+def socketio_emit(event, payload, room):
+    """Public best-effort emit for other modules (consent, notifications)."""
+    _emit(event, payload, room)
+
+
+def notify_user(user_id, event, payload):
+    _emit(event, payload, f"user:{user_id}")

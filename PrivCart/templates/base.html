@@ -13,5 +13,6 @@
   <div id="toasts" role="status" aria-live="polite"></div>
   {% if current_user %}<script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}"></script>{% endif %}
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

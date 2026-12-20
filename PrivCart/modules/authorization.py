@@ -41,6 +41,9 @@ PERMISSIONS = {
         "profile:manage_own",
         "address:manage_own",
         "privacy:view_own",
+        "consent:manage_own",
+        "footprint:view_own",
+        "notifications:read_own",
     },
     "business": {
         "business:dashboard",
@@ -49,6 +52,7 @@ PERMISSIONS = {
         "business:inventory:manage",
         "business:categories:manage",
         "business:analytics:read",
+        "business:promotions:send",
         "profile:manage_own",
     },
     "delivery": {
@@ -67,6 +71,8 @@ PERMISSIONS = {
         "admin:catalog:read",
         "admin:orders:read",
         "admin:activity:read",
+        "admin:consent:read",
+        "admin:footprint:read",
         "profile:manage_own",
     },
 }

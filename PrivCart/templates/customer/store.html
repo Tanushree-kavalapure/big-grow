@@ -21,6 +21,17 @@
 {% endif %}
 </div>
 
+{% if recommended and recommended.products %}
+<section class="stack-sm" data-region="recommended" aria-label="Recommended for you">
+  <div class="row-between"><div><h2>Recommended for you</h2><p class="small muted">Based on your {{ recommended.based_on_orders }} past order{{ '' if recommended.based_on_orders == 1 else 's' }}{% if recommended.used_preferences %} and your saved preferences{% endif %}.</p></div><a class="small" href="{{ url_for('customer.privacy_page') }}#permissions">Why am I seeing this?</a></div>
+  <div class="product-grid">{% for p in recommended.products[:5] %}{% include "customer/_product_card.html" %}{% endfor %}</div>
+</section>
+<div class="spacer"></div>
+{% elif not rec_enabled and not q and not category %}
+<div class="privacy-note rec-off"><span>Personalised recommendations are off. <a href="{{ url_for('customer.privacy_page') }}#permissions">Turn them on</a> to get suggestions based on your orders.</span></div>
+<div class="spacer"></div>
+{% endif %}
+
 <div class="page-head">
   <div>
     <span class="eyebrow">{{ active_category.name if active_category else 'Fresh today' }}</span>

@@ -13,6 +13,9 @@
       {% if not d.customer.masked %}<a class="tel" href="tel:{{ d.customer.phone|replace(' ', '') }}">{{ d.customer.phone }}</a>{% endif %}
       {% if d.customer.instructions %}<div class="muted">“{{ d.customer.instructions }}”</div>{% endif %}
     </div></div>
+    {% if not d.customer.masked %}
+    <div class="xsmall muted">{% if d.live_tracking %}<span class="badge badge-ok plain">Live tracking on</span> Customer shares location with MapRoute for a live ETA.{% else %}<span class="badge plain">Live tracking off</span> Customer has not allowed location sharing. Deliver to the address shown.{% endif %}</div>
+    {% endif %}
   </div>
   <div class="job-actions">
     {% if d.can_respond %}

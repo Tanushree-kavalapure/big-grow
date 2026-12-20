@@ -105,11 +105,14 @@ def test_admin_dashboard(admin, customer, app):
     assert any(e["action"] == "order.placed" for e in data(admin.get("/api/admin/activity")))
     for url in ("/admin/", "/admin/users", "/admin/users?role=customer&q=priya", "/admin/businesses",
                 "/admin/partners", "/admin/catalog", "/admin/catalog?status=placed", "/admin/activity",
-                "/admin/activity?action=auth.", "/admin/modules/consent-monitoring", "/admin/modules/data-footprint",
+                "/admin/activity?action=auth.", "/admin/consent", "/admin/footprint",
                 "/admin/modules/automated-erasure", "/admin/modules/breach-detection",
                 "/admin/modules/blast-radius", "/admin/modules/security-audit-logs"):
         assert admin.get(url).status_code == 200, url
     assert admin.get("/admin/modules/not-a-module").status_code == 404
+    # The two modules delivered in Phase 5/6 now redirect from their placeholder URLs.
+    assert admin.get("/admin/modules/consent-monitoring").headers["Location"].endswith("/admin/consent")
+    assert admin.get("/admin/modules/data-footprint").headers["Location"].endswith("/admin/footprint")
 
 
 def test_error_pages_and_security_headers(customer):

@@ -60,6 +60,95 @@ Open three browser profiles (or one normal and two private windows):
 
 The customer's tracking timeline updates at every step without a reload.
 
+## Consent management (Phase 5)
+
+Customers manage each optional purpose separately in **Privacy Centre → Optional permissions**.
+Optional purposes are off until switched on.
+
+| Data category | Purpose | Basis | Customer can switch off? |
+|---|---|---|---|
+| Name, Email, Phone, Address | Identification, account and order communication, delivery | Contract | No (needed for the service) |
+| Purchase history | Order history and tax records | Contract | No |
+| Device & sign-in data | Account security | Legitimate interest | No |
+| Location | Live delivery tracking via MapRoute (simulated) | Consent | Yes |
+| Purchase history | Personalised recommendations | Consent | Yes |
+| Shopping preferences | Saved favourite categories | Consent | Yes |
+| Browsing activity | Customer-linked analytics | Consent | Yes |
+| Marketing preferences | Offers from stores (in-app and MailBridge email) | Consent | Yes |
+
+**Enforcement is server-side.** Every optional feature calls `consent.is_permitted()` /
+`ensure_permitted()` before it runs:
+
+- **Promotions.** `POST /api/business/promotions` checks each recipient at send time. Customers without consent get nothing, and nothing is passed to MailBridge. Stores see only totals.
+- **Recommendations.** `GET /api/recommendations` returns `403 consent_required` without consent. Withdrawing deletes the cached suggestions.
+- **Shopping preferences.** Saving needs consent. After withdrawal, saved data is kept but not used.
+- **Location.** The MapRoute share and the live ETA need consent. Withdrawing revokes active shares straight away, and the rider's view updates live. The delivery itself continues, because riders see the address under the contract basis.
+- **Analytics.** Browsing events are only written with consent.
+
+A purpose whose policy version has changed counts as not granted until the customer consents again.
+Consent never widens role-based access: stores and riders still see only what `modules/privacy.py` allows.
+
+**Tamper-evident history.** `consent_records` and `consent_audit_logs` are append-only. SQLite
+triggers reject any `UPDATE` or `DELETE`, and the API has no edit route (it answers `405`). Each
+audit entry stores the previous and new status, purpose, policy version, actor and timestamp. It also
+stores `hash = SHA-256(prev_hash | entry)`. `GET /api/admin/consent/verify` recomputes the chain and
+reports the first entry that was changed or removed.
+
+## Data footprint & lineage (Phase 6)
+
+`modules/footprint.py` queries every location in `data_inventory` for rows that hold a given
+customer's data:
+
+- users, profiles and addresses (including soft-deleted ones)
+- preferences and consent records
+- orders, order items and deliveries
+- the audit log (IP address and browser)
+- the recommendation cache, analytics events and notifications
+- shares with the simulated third parties
+
+It keeps the declared flows from `data_lineage` only where real records support them, and overlays
+actual accesses from `data_access_records`. Store and rider views, admin lookups and third-party
+shares are all recorded there, and denied attempts are kept.
+
+Statuses come only from records:
+
+| Status | When it appears |
+|---|---|
+| Stored | Rows exist and nothing is actively using them |
+| Active Processing | An active order or delivery, a live cache entry or an active share |
+| Restricted | Rows exist but the purpose's consent is withdrawn, so processing has stopped |
+| Unauthorised Access | A denied access attempt is on record |
+
+Pending Erasure and Erased are defined but not shown until the erasure engine creates records for
+them. Withdrawing consent never marks data as erased.
+
+The interactive SVG graph (`static/js/lineage.js`) appears in the customer's Privacy Centre and in
+**Admin → Data Footprint**. Nodes and edges are clickable, connections highlight on hover, details
+expand, and there are filters by data category and storage layer. Admins search by internal customer
+ID (`CUS-…`) and see counts, categories, purposes and statuses, never personal values. Each lookup is
+itself recorded. **Admin → Consent Monitoring** shows active and withdrawn permissions, changes,
+per-purpose breakdowns, customer history and the chain status.
+
+### New APIs
+
+| Method & path | Who | Purpose |
+|---|---|---|
+| `GET /api/consent` | Customer | Current preferences, with purpose, status, version and timestamp |
+| `POST /api/consent/<purpose>/grant` · `/withdraw` | Customer | Change one optional purpose |
+| `GET /api/consent/history` | Customer | Own hash-chained history |
+| `GET /api/consent/permissions` · `/check/<purpose>` | Customer | Processing permission checks |
+| `GET /api/privacy/footprint?category=&layer=` · `/api/privacy/lineage` | Customer | Own footprint and lineage |
+| `GET/PUT /api/preferences`, `GET /api/recommendations`, `GET /api/orders/<n>/tracking` | Customer | Consent-gated features |
+| `GET /api/notifications`, `POST /api/notifications/read` | Customer | Inbox |
+| `GET/POST /api/business/promotions` | Business | Consent-gated promotions |
+| `GET /api/admin/consent/summary` · `/history?customer=` · `/customer/<ref>` · `/check` · `/verify` | Admin | Consent monitoring |
+| `GET /api/admin/footprint?customer=&category=&layer=` · `/api/admin/lineage` · `/api/admin/storage-locations?layer=&kind=` | Admin | Footprint, lineage and storage filters |
+
+New tables: `consent_purposes`, `consent_audit_logs`, `data_inventory`, `data_lineage`,
+`data_access_records`, plus the stores that make optional processing real: `shopping_preferences`,
+`cache_entries`, `analytics_events`, `notifications` and `third_party_shares`. Existing databases are
+upgraded in place on start-up, and pre-existing consent records are chained into the audit log.
+
 ## Order lifecycle
 
 ```
@@ -140,7 +229,7 @@ cd PrivCart
 python -m pytest
 ```
 
-The suite (41 tests) covers registration and login for every role, invalid
+The suite (68 tests) covers consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
 credentials, CSRF, role restrictions and ownership checks, catalogue, cart,
 checkout and stock, business order handling and inventory, delivery
 assignment, decline, claim and status flow, data minimisation for businesses
@@ -150,8 +239,7 @@ else.
 
 ## Not yet implemented (later branches)
 
-Consent Management Engine, Data Footprint and Lineage Visualizer, Automated
-Erasure Engine, Erasure Certificates and Retention Management, Breach
+Automated Erasure Engine, Erasure Certificates and Retention Management, Breach
 Detection Engine, Breach Blast-Radius Visualizer, and the Unified
 Admin/Security Dashboard. The navigation entries and placeholder pages for
 these already exist.

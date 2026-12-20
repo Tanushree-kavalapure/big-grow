@@ -143,4 +143,4 @@ def test_customer_pages_render(customer, app):
     page = customer.get("/customer/orders").data.decode()
     assert num in page
     privacy = customer.get("/customer/privacy").data.decode()
-    assert "Consent management" in privacy and "Data deletion request" in privacy
+    assert "Optional permissions" in privacy and "Consent history" in privacy and "Data deletion request" in privacy

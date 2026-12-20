@@ -64,6 +64,9 @@ def init_schema(conn):
     with open(SCHEMA_PATH, encoding="utf-8") as fh:
         conn.executescript(fh.read())
     conn.commit()
+    # Purposes, storage inventory and declared data flows (idempotent upgrade).
+    from database.reference_data import ensure_reference_data
+    ensure_reference_data(conn)
 
 
 def ensure_database(app):

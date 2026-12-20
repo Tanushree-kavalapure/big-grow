@@ -7,11 +7,12 @@ so deactivated accounts lose access immediately.
 import re
 from urllib.parse import urlparse
 
-from flask import (Blueprint, current_app, flash, g, redirect, render_template, request, session, url_for)
+from flask import (Blueprint, flash, g, redirect, render_template, request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.db import get_db, query_one
 from modules.api import EMAIL_RE, PHONE_RE, ApiError, Validator, json_body, ok
+from modules import consent
 from modules.audit import log_event, mask_email
 from modules.authorization import ROLE_LABELS, home_endpoint, login_required
 from modules.identifiers import new_public_id, prefixed_code, unique_code, utc_now
@@ -159,15 +160,10 @@ def register_user(clean):
                 (user_id, unique_code(db, "delivery_partners", "partner_code", lambda: prefixed_code("DLV")),
                  clean["vehicle_type"], clean.get("vehicle_number")),
             )
-        # Foundation for the Consent Management Engine: accepting the terms is
-        # recorded separately from the profile, with the policy version.
-        db.execute(
-            "INSERT INTO consent_records (public_id, user_id, purpose, status, lawful_basis, policy_version, source)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (new_public_id(), user_id, "terms_of_service", "granted", "contract",
-             current_app.config["TERMS_VERSION"], "registration"),
-        )
         user = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        # Accepting the terms is recorded in the consent engine (separate from the
+        # profile, hash-chained). Optional purposes stay off until the customer opts in.
+        consent.record_decision(db, user, "terms_of_service", "granted", source="registration")
         log_event("auth.register", "user", user["public_id"], {"role": role}, actor=user, commit=False)
         db.commit()
     except Exception:

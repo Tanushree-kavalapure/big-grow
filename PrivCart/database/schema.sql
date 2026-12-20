@@ -261,3 +261,194 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_id);
+
+-- ===========================================================================
+-- Phase 5: Consent Management Engine
+-- ===========================================================================
+
+-- What each piece of personal data is used for, and on what lawful basis.
+-- Optional purposes (lawful_basis = 'consent') need an explicit opt-in;
+-- required ones rest on the contract or a legitimate interest.
+CREATE TABLE IF NOT EXISTS consent_purposes (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    code            TEXT    NOT NULL UNIQUE,
+    data_category   TEXT    NOT NULL,
+    title           TEXT    NOT NULL,
+    purpose         TEXT    NOT NULL,
+    why_collected   TEXT    NOT NULL,
+    withdraw_effect TEXT,
+    lawful_basis    TEXT    NOT NULL CHECK (lawful_basis IN ('consent', 'contract', 'legal_obligation', 'legitimate_interest')),
+    is_optional     INTEGER NOT NULL DEFAULT 0,
+    is_visible      INTEGER NOT NULL DEFAULT 1,
+    version         TEXT    NOT NULL DEFAULT '1.0',
+    services        TEXT    NOT NULL DEFAULT '[]',   -- JSON list of data_inventory codes that use it
+    retention       TEXT,
+    sort_order      INTEGER NOT NULL DEFAULT 0,
+    is_active       INTEGER NOT NULL DEFAULT 1,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Tamper-evident consent history. Each row's hash covers its own fields and
+-- the previous row's hash (SHA-256), so any edit or deletion breaks the chain.
+CREATE TABLE IF NOT EXISTS consent_audit_logs (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id            TEXT    NOT NULL UNIQUE,
+    consent_record_id   INTEGER REFERENCES consent_records(id),
+    user_id             INTEGER NOT NULL REFERENCES users(id),
+    subject_ref         TEXT    NOT NULL,            -- users.public_id, stable across modules
+    purpose_code        TEXT    NOT NULL,
+    data_category       TEXT,
+    action              TEXT    NOT NULL CHECK (action IN ('granted', 'withdrawn', 'recorded', 'imported')),
+    previous_status     TEXT    NOT NULL,
+    new_status          TEXT    NOT NULL,
+    policy_version      TEXT    NOT NULL,
+    lawful_basis        TEXT    NOT NULL,
+    actor_user_id       INTEGER REFERENCES users(id),
+    actor_role          TEXT,
+    source              TEXT    NOT NULL DEFAULT 'web',
+    created_at          TEXT    NOT NULL,
+    prev_hash           TEXT    NOT NULL,
+    hash                TEXT    NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_consent_audit_user ON consent_audit_logs(user_id, purpose_code);
+
+-- Consent history is append-only at the database level, whatever the caller.
+CREATE TRIGGER IF NOT EXISTS trg_consent_records_no_update BEFORE UPDATE ON consent_records
+BEGIN SELECT RAISE(ABORT, 'consent_records is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_consent_records_no_delete BEFORE DELETE ON consent_records
+BEGIN SELECT RAISE(ABORT, 'consent_records is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_consent_audit_no_update BEFORE UPDATE ON consent_audit_logs
+BEGIN SELECT RAISE(ABORT, 'consent_audit_logs is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_consent_audit_no_delete BEFORE DELETE ON consent_audit_logs
+BEGIN SELECT RAISE(ABORT, 'consent_audit_logs is append-only'); END;
+
+-- ---------------------------------------------------------------------------
+-- Optional-processing stores. Each exists so that consent has something real
+-- to switch on and off, and so the data footprint can find it.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS shopping_preferences (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id             INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    favourite_categories TEXT   NOT NULL DEFAULT '[]',   -- JSON list of category slugs
+    dietary_notes       TEXT,
+    created_at          TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Short-lived derived data (recommendations). Purged when consent is withdrawn.
+CREATE TABLE IF NOT EXISTS cache_entries (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    cache_key       TEXT    NOT NULL UNIQUE,
+    user_id         INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    data_category   TEXT    NOT NULL,
+    purpose_code    TEXT    NOT NULL,
+    payload         TEXT    NOT NULL,                 -- JSON, identifiers only
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    expires_at      TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cache_user ON cache_entries(user_id);
+
+-- Customer-linked browsing events, written only with usage_analytics consent.
+CREATE TABLE IF NOT EXISTS analytics_events (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    event_type      TEXT    NOT NULL CHECK (event_type IN ('product_view', 'search', 'add_to_cart')),
+    product_id      INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    category_id     INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    search_term     TEXT,
+    purpose_code    TEXT    NOT NULL DEFAULT 'usage_analytics',
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_user ON analytics_events(user_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    public_id       TEXT    NOT NULL UNIQUE,
+    user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel         TEXT    NOT NULL CHECK (channel IN ('in_app', 'email', 'sms')),
+    category        TEXT    NOT NULL CHECK (category IN ('transactional', 'marketing')),
+    purpose_code    TEXT    NOT NULL,
+    data_category   TEXT    NOT NULL,
+    subject         TEXT    NOT NULL,
+    body            TEXT    NOT NULL,
+    order_number    TEXT,
+    campaign_ref    TEXT,
+    sender_business_id INTEGER REFERENCES business_profiles(id) ON DELETE SET NULL,
+    status          TEXT    NOT NULL DEFAULT 'sent' CHECK (status IN ('sent', 'read')),
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
+
+-- Data sent to (simulated) external processors.
+CREATE TABLE IF NOT EXISTS third_party_shares (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    public_id       TEXT    NOT NULL UNIQUE,
+    user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    service_code    TEXT    NOT NULL,                 -- data_inventory code, e.g. 'maproute'
+    data_category   TEXT    NOT NULL,
+    purpose_code    TEXT    NOT NULL,
+    reference       TEXT,                             -- order number / campaign ref
+    fields_shared   TEXT    NOT NULL,                 -- JSON list of field names, never values
+    status          TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'revoked')),
+    external_ref    TEXT,
+    metadata        TEXT,                             -- JSON (e.g. ETA), no personal data
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_shares_user ON third_party_shares(user_id, service_code);
+
+-- ===========================================================================
+-- Phase 6: Data Footprint & Lineage
+-- ===========================================================================
+
+-- Registry of every place customer data can live or be processed.
+CREATE TABLE IF NOT EXISTS data_inventory (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    code            TEXT    NOT NULL UNIQUE,
+    name            TEXT    NOT NULL,
+    kind            TEXT    NOT NULL CHECK (kind IN ('storage', 'service', 'third_party')),
+    layer           TEXT    NOT NULL CHECK (layer IN ('primary_database', 'customer_profile', 'orders', 'deliveries',
+                        'cache', 'analytics', 'notifications', 'dashboard', 'third_party', 'security')),
+    tier            INTEGER NOT NULL,                 -- graph column: 1 primary, 2 consumers, 3 connected services
+    source_table    TEXT,
+    dashboard       TEXT,                             -- related dashboard, if any
+    description     TEXT    NOT NULL,
+    retention       TEXT,
+    retention_days  INTEGER,
+    sort_order      INTEGER NOT NULL DEFAULT 0
+);
+
+-- Declared data flows between locations (the lineage model). The footprint
+-- engine keeps only the flows that real records support for a customer.
+CREATE TABLE IF NOT EXISTS data_lineage (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_code     TEXT    NOT NULL,                 -- 'customer' or a data_inventory code
+    target_code     TEXT    NOT NULL REFERENCES data_inventory(code),
+    data_category   TEXT    NOT NULL,
+    purpose_code    TEXT    NOT NULL,
+    relationship    TEXT    NOT NULL CHECK (relationship IN ('collects', 'copies', 'derives', 'reads', 'shares', 'logs')),
+    description     TEXT    NOT NULL,
+    UNIQUE (source_code, target_code, data_category, purpose_code)
+);
+
+-- Who actually touched a customer's data, through which service, and whether
+-- it was allowed. Denied attempts are kept as 'unauthorised' evidence.
+CREATE TABLE IF NOT EXISTS data_access_records (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    accessor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    accessor_role   TEXT,
+    service_code    TEXT    NOT NULL,
+    location_code   TEXT    NOT NULL,
+    data_category   TEXT    NOT NULL,
+    purpose_code    TEXT,
+    access_type     TEXT    NOT NULL CHECK (access_type IN ('read', 'write', 'share', 'metadata')),
+    entity_type     TEXT,
+    entity_id       TEXT,
+    authorized      INTEGER NOT NULL DEFAULT 1,
+    reason          TEXT,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_access_subject ON data_access_records(subject_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_access_service ON data_access_records(service_code);

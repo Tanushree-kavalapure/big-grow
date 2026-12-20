@@ -1,0 +1,91 @@
+{% extends "admin/_layout.html" %}
+{% from "_lineage.html" import lineage_view %}
+{% block title %}Data Footprint{% endblock %}
+{% block heading %}Data Footprint{% endblock %}
+{% block content %}
+<div class="stack-lg">
+  <div class="grid grid-4" data-region="fp-kpis">
+    <div class="card kpi"><div class="kpi-label">Storage locations</div><div class="kpi-value">{{ platform.storage_locations }}</div><div class="kpi-sub">{{ platform.locations_with_data }} currently hold customer data</div></div>
+    <div class="card kpi"><div class="kpi-label">Services &amp; processors</div><div class="kpi-value">{{ platform.services }}</div><div class="kpi-sub">Dashboards and simulated third parties</div></div>
+    <div class="card kpi"><div class="kpi-label">Customer-linked records</div><div class="kpi-value">{{ platform.records }}</div></div>
+    <div class="card kpi"><div class="kpi-label">Data categories</div><div class="kpi-value">{{ platform.categories|length }}</div></div>
+  </div>
+
+  <section class="card">
+    <div class="card-head"><h2>Trace a customer</h2></div>
+    <div class="card-body">{% with action=url_for('admin_privacy.footprint_page') %}{% include "admin/_customer_search.html" %}{% endwith %}</div>
+  </section>
+
+  {% if fp %}
+  <div class="grid grid-4">
+    <div class="card kpi"><div class="kpi-label">Locations for {{ fp.customer.customer_ref }}</div><div class="kpi-value">{{ fp.summary.storage_locations }}</div></div>
+    <div class="card kpi"><div class="kpi-label">Records</div><div class="kpi-value">{{ fp.summary.records }}</div></div>
+    <div class="card kpi"><div class="kpi-label">Restricted by consent</div><div class="kpi-value">{{ fp.summary.restricted }}</div></div>
+    <div class="card kpi"><div class="kpi-label">Denied access attempts</div><div class="kpi-value {{ 'text-bad' if fp.summary.unauthorised_attempts }}">{{ fp.summary.unauthorised_attempts }}</div></div>
+  </div>
+  {{ lineage_view(fp, 'admin-fp', url_for('admin_privacy.footprint_page'), {'customer': fp.customer.customer_ref}) }}
+  {% endif %}
+
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-head"><h2>Data distribution</h2><span class="small muted">Customer-linked records per location</span></div>
+      <div class="card-body stack">
+        {% set storage = platform.locations|selectattr('kind', 'equalto', 'storage')|list %}
+        {% set top = (storage|map(attribute='records')|max) or 1 %}
+        {% for loc in storage|sort(attribute='records', reverse=true) %}
+        <div class="stack-sm">
+          <div class="row-between small"><span><span class="strong">{{ loc.name }}</span> <span class="muted">· {{ loc.layer.replace('_', ' ') }}</span></span><span class="num muted">{{ loc.records }}</span></div>
+          <div class="hbar"><span data-width="{{ loc.records * 100 / top }}"></span></div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Data categories</h2><span class="small muted">Locations each category can reach</span></div>
+      <div class="card-body stack">
+        {% set ctop = (platform.categories|map(attribute='locations')|max) or 1 %}
+        {% for c in platform.categories %}
+        <div class="stack-sm">
+          <div class="row-between small"><span class="strong">{{ c.label }}</span><span class="num muted">{{ c.locations }} location{{ '' if c.locations == 1 else 's' }}</span></div>
+          <div class="hbar"><span data-width="{{ c.locations * 100 / ctop }}"></span></div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head"><h2>Access relationships</h2><span class="small muted">From recorded data access</span></div>
+    <div class="table-wrap">
+      <table class="table table-compact small">
+        <thead><tr><th>Service</th><th>Data category</th><th>Access type</th><th class="right">Allowed</th><th class="right">Denied</th><th class="right">Customers</th><th>Last access</th></tr></thead>
+        <tbody>
+        {% for r in platform.relationships %}
+          <tr><td class="strong">{{ r.service_name or r.service_code }}</td><td>{{ r.data_category.replace('_', ' ') }}</td><td>{{ r.access_type }}</td>
+            <td class="num">{{ r.allowed }}</td><td class="num">{% if r.denied %}<span class="badge badge-bad plain">{{ r.denied }}</span>{% else %}0{% endif %}</td><td class="num">{{ r.customers }}</td><td class="nowrap">{{ r.last_at|dt }}</td></tr>
+        {% else %}<tr><td colspan="7"><div class="empty small">No access recorded yet.</div></td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Storage locations</h2>
+      <form method="get" action="{{ url_for('admin_privacy.footprint_page') }}" class="row">{% if ref %}<input type="hidden" name="customer" value="{{ ref }}">{% endif %}</form>
+    </div>
+    <div class="table-wrap">
+      <table class="table table-compact small">
+        <thead><tr><th>Location</th><th>Type</th><th>Layer</th><th>Categories</th><th>Dashboard</th><th>Retention</th><th class="right">Records</th><th class="right">Accesses</th></tr></thead>
+        <tbody>
+        {% for loc in platform.locations %}
+          <tr><td><div class="strong">{{ loc.name }}</div><div class="xsmall muted">{{ loc.description }}</div></td><td>{{ loc.kind.replace('_', ' ') }}</td><td>{{ loc.layer.replace('_', ' ') }}</td>
+            <td>{{ loc.categories|map('replace', '_', ' ')|join(', ') }}</td><td>{{ loc.dashboard or '—' }}</td><td class="xsmall">{{ loc.retention or '—' }}</td>
+            <td class="num">{{ loc.records if loc.kind != 'service' else '—' }}</td><td class="num">{{ loc.access_total }}{% if loc.access_denied %} <span class="badge badge-bad plain">{{ loc.access_denied }} denied</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/lineage.js') }}"></script>{% endblock %}

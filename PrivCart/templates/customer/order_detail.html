@@ -55,6 +55,11 @@
     <section class="card card-pad stack">
       <div class="row-between"><h2>Tracking</h2><span class="live-dot" data-live-indicator>Connecting</span></div>
       {{ timeline(order.timeline) }}
+      {% if live %}
+      <div class="alert alert-success small"><span class="strong">Arriving in about {{ live.eta_minutes }} min</span><br><span class="xsmall">Live ETA from {{ live.provider }} · ref <span class="mono">{{ live.tracking_ref }}</span></span></div>
+      {% elif order.status in ('picked_up', 'out_for_delivery') and not tracking_on %}
+      <div class="alert alert-info small">Live tracking is off. <a href="{{ url_for('customer.privacy_page') }}#permissions">Allow location sharing</a> for a live ETA. Your delivery continues either way.</div>
+      {% endif %}
       {% if order.delivery and order.delivery.partner_name %}
       <p class="small muted">Your rider: <span class="strong">{{ order.delivery.partner_name }}</span> ({{ order.delivery.vehicle_type }})</p>
       {% elif order.status == 'ready_for_pickup' %}<p class="small muted">Finding a delivery partner…</p>{% endif %}

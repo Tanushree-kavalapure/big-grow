@@ -8,9 +8,10 @@ delivery and delivered. Each step also advances the order via
 modules.orders.apply_transition, so the customer and business see it.
 """
 from database.db import get_db, query_all, query_one
-from modules import realtime
+from modules import realtime, tracking
 from modules.api import Conflict, NotFound
 from modules.audit import log_event
+from modules.data_access import record_access, record_denied
 from modules.identifiers import utc_now
 from modules.orders import apply_transition, label, order_items
 from modules.privacy import ACTIVE_DELIVERY_STATUSES, delivery_customer_view, pool_view
@@ -75,7 +76,7 @@ def _order_number(db, order_id):
 
 
 DELIVERY_SELECT = """
-    SELECT d.*, o.order_number, o.status AS order_status, o.total_cents, o.created_at AS order_created_at,
+    SELECT d.*, o.order_number, o.customer_id, o.status AS order_status, o.total_cents, o.created_at AS order_created_at,
            o.delivery_name, o.delivery_phone, o.delivery_line1, o.delivery_line2, o.delivery_city,
            o.delivery_state, o.delivery_postal, o.delivery_instructions, o.customer_notes,
            b.business_name, b.address_line AS pickup_address, b.city AS pickup_city, b.phone AS pickup_phone,
@@ -99,6 +100,11 @@ def _view(row, include_items=False):
     d["can_respond"] = row["status"] == "assigned"
     # The partner may only pick up once the store has the order ready.
     d["waiting_for_store"] = row["status"] == "accepted" and row["order_status"] != "ready_for_pickup"
+    # Consent-dependent extra: is the customer's location shared for live ETA?
+    d["live_tracking"] = row["status"] in ACTIVE_DELIVERY_STATUSES and tracking.tracking_enabled(row["customer_id"])
+    if not d["customer"]["masked"]:
+        record_access(row["customer_id"], "delivery_dashboard", "deliveries", ["name", "phone", "address"],
+                      purpose_code="grocery_delivery", entity_type="order", entity_id=row["order_number"])
     if include_items:
         d["items"] = order_items(row["order_id"])
     return d
@@ -147,6 +153,10 @@ def summary(partner_id):
 def _own_row(partner_id, delivery_id):
     row = query_one(DELIVERY_SELECT + " WHERE d.id = ? AND d.partner_id = ?", (delivery_id, partner_id))
     if row is None:
+        other = query_one(DELIVERY_SELECT + " WHERE d.id = ?", (delivery_id,))
+        if other and other["partner_id"] is not None:  # assigned to someone else
+            record_denied(other["customer_id"], "delivery_dashboard", "deliveries", ["name", "phone", "address"],
+                          "order", other["order_number"], "Delivery assigned to another partner")
         raise NotFound("Delivery not found.")  # covers other partners' deliveries
     return row
 

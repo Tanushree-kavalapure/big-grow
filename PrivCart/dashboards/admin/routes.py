@@ -3,7 +3,7 @@
 The privacy and security sections are navigation placeholders; their
 engines arrive in later branches.
 """
-from flask import Blueprint, abort, g, render_template, request
+from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
 from database.db import get_db, query_all, query_one, rows_to_dicts
 from modules import catalog
@@ -159,8 +159,13 @@ def activity_page():
     return render_template("admin/activity.html", events=recent_events(150, prefix or None), action=prefix)
 
 
+LIVE_MODULES = {"consent-monitoring": "admin_privacy.consent_page", "data-footprint": "admin_privacy.footprint_page"}
+
+
 @bp.route("/admin/modules/<slug>")
 def planned_module(slug):
+    if slug in LIVE_MODULES:  # implemented in this release
+        return redirect(url_for(LIVE_MODULES[slug]))
     if slug not in PLANNED_MODULES:
         abort(404)
     title, description = PLANNED_MODULES[slug]

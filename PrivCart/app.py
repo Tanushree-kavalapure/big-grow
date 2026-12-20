@@ -37,10 +37,13 @@ def create_app(config_name=None, overrides=None):
 
     from dashboards.admin.routes import bp as admin_bp
     from dashboards.business.routes import bp as business_bp
+    from dashboards.customer.privacy_routes import bp as privacy_bp
     from dashboards.customer.routes import bp as customer_bp
     from dashboards.delivery.routes import bp as delivery_bp
 
-    for bp in (auth_bp, customer_bp, business_bp, delivery_bp, admin_bp):
+    from dashboards.admin.privacy_routes import bp as admin_privacy_bp
+
+    for bp in (auth_bp, customer_bp, privacy_bp, business_bp, delivery_bp, admin_bp, admin_privacy_bp):
         app.register_blueprint(bp)
 
     _register_errors(app)
@@ -114,6 +117,9 @@ def _register_template_helpers(app):
             ctx["cart_count"] = item_count(user["id"])
             ctx["customer_code"] = query_value(
                 "SELECT customer_code FROM customer_profiles WHERE user_id = ?", (user["id"],))
+            ctx["unread_notifications"] = query_value(
+                "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND channel = 'in_app' AND status = 'sent'",
+                (user["id"],), 0)
         elif user is not None and user["role"] == "business":
             ctx["new_orders"] = query_value(
                 "SELECT COUNT(*) FROM orders o JOIN business_profiles b ON b.id = o.business_id"

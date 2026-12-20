@@ -116,6 +116,11 @@
             enhance(el);
           }
         });
+        if (window.PrivCartLineage) window.PrivCartLineage.renderAll();
+        $$("[data-unread-count]").forEach((el) => {
+          const fresh = doc.querySelector("[data-unread-count]");
+          if (fresh) { el.textContent = fresh.textContent; el.classList.toggle("hidden", fresh.classList.contains("hidden")); }
+        });
         $$("[data-cart-count]").forEach((el) => {
           const fresh = doc.querySelector("[data-cart-count]");
           if (fresh) { el.textContent = fresh.textContent; el.classList.toggle("hidden", fresh.classList.contains("hidden")); }
@@ -150,6 +155,12 @@
       if (f.type === "checkbox") out[f.name] = f.checked;
       else if (f.type === "radio") { if (f.checked) out[f.name] = f.value; }
       else out[f.name] = f.value;
+    });
+    // Groups of checkboxes collected into one list field (e.g. favourite categories).
+    $$("[data-collect-checks]", form).forEach((hidden) => {
+      const prefix = hidden.dataset.collectChecks;
+      out[hidden.name] = $$(`input[type="checkbox"][name^="${prefix}"]`, form).filter((c) => c.checked && !c.disabled).map((c) => c.value);
+      Object.keys(out).forEach((k) => { if (k.startsWith(prefix)) delete out[k]; });
     });
     return out;
   }
@@ -267,7 +278,13 @@
     if (!input) return;
     const field = input.dataset.field || "is_active";
     try {
-      await api(input.dataset.method || "PATCH", input.dataset.toggleUrl, { [field]: input.checked });
+      if (input.dataset.onUrl) {
+        // Separate endpoints for switching on and off (e.g. grant / withdraw consent).
+        await api("POST", input.checked ? input.dataset.onUrl : input.dataset.offUrl, {});
+        lastLocalAction = Date.now();
+      } else {
+        await api(input.dataset.method || "PATCH", input.dataset.toggleUrl, { [field]: input.checked });
+      }
       if (input.dataset.successMessage) toast(input.checked ? input.dataset.successMessage : (input.dataset.offMessage || input.dataset.successMessage));
       await afterSuccess(input.dataset.success || "refresh", null, null);
     } catch (err) {
@@ -337,7 +354,11 @@
 
   // ---------------------------------------------------------------- real-time
   const EVENT_MESSAGES = {
-    customer: { "order:status": (p) => `Order ${p.order_number}: ${p.status_label}` },
+    customer: {
+      "order:status": (p) => `Order ${p.order_number}: ${p.status_label}`,
+      "consent:changed": () => null,
+      "notification:new": () => null,
+    },
     business: {
       "order:new": (p) => `New order ${p.order_number}`,
       "order:status": (p) => `Order ${p.order_number}: ${p.status_label}`,
@@ -346,8 +367,9 @@
       "delivery:assigned": (p) => `New delivery assigned: ${p.order_number}`,
       "delivery:pool": () => null,
       "order:status": () => null,
+      "consent:changed": () => null,
     },
-    admin: { "order:activity": () => null },
+    admin: { "order:activity": () => null, "consent:changed": () => null },
   };
 
   function startRealtime() {

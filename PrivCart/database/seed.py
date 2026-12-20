@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 
 from werkzeug.security import generate_password_hash
 
+from database.reference_data import ensure_reference_data
+from modules.consent import record_decision
 from modules.identifiers import new_public_id, prefixed_code, random_code
 
 DEMO_ACCOUNTS = [
@@ -118,6 +120,7 @@ def _ts(dt):
 
 
 def seed_demo_data(conn, terms_version="2026.1"):
+    ensure_reference_data(conn)
     cur = conn.cursor()
     user_ids = {}
     for email, password, role, name, phone in DEMO_ACCOUNTS:
@@ -132,11 +135,8 @@ def seed_demo_data(conn, terms_version="2026.1"):
                 "INSERT INTO customer_profiles (user_id, customer_code, preferred_name) VALUES (?,?,?)",
                 (uid, prefixed_code("CUS"), name.split()[0]),
             )
-        cur.execute(
-            "INSERT INTO consent_records (public_id, user_id, purpose, status, lawful_basis, policy_version, source)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (new_public_id(), uid, "terms_of_service", "granted", "contract", terms_version, "seed"),
-        )
+        user = cur.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+        record_decision(conn, user, "terms_of_service", "granted", source="seed")
 
     category_ids = {}
     for name, slug, desc in CATEGORIES:
@@ -185,7 +185,29 @@ def seed_demo_data(conn, terms_version="2026.1"):
             address_ids.setdefault(email, []).append(cur.lastrowid)
 
     _seed_order_history(cur, user_ids, business_ids, partner_ids, address_ids, product_rows)
+    _seed_consent_choices(conn, user_ids)
     conn.commit()
+
+
+def _seed_consent_choices(conn, user_ids):
+    """Demo opt-ins, so the Privacy Centre and monitoring have history to show.
+
+    Priya opts in to most optional purposes; Arjun tries promotions and then
+    withdraws. Everything goes through the same hash-chained engine.
+    """
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    plan = [
+        ("priya@privcart.local", "personalised_recommendations", "granted", 5),
+        ("priya@privcart.local", "delivery_tracking", "granted", 5),
+        ("priya@privcart.local", "promotional_communication", "granted", 4),
+        ("priya@privcart.local", "usage_analytics", "granted", 3),
+        ("arjun@privcart.local", "promotional_communication", "granted", 4),
+        ("arjun@privcart.local", "promotional_communication", "withdrawn", 2),
+    ]
+    for email, purpose, status, days_ago in plan:
+        user = conn.execute("SELECT * FROM users WHERE id = ?", (user_ids[email],)).fetchone()
+        record_decision(conn, user, purpose, status, source="seed",
+                        created_at=_ts(now - timedelta(days=days_ago)))
 
 
 def _seed_order_history(cur, user_ids, business_ids, partner_ids, address_ids, product_rows):

@@ -3,7 +3,7 @@ from flask import Blueprint, g, redirect, render_template, request, url_for
 
 from database.db import get_db, query_all, query_one, query_value, rows_to_dicts
 from modules import cart as cart_service
-from modules import catalog, orders
+from modules import catalog, consent, footprint, notifications, orders, personalisation, tracking
 from modules.api import PHONE_RE, POSTAL_RE, ApiError, NotFound, Validator, json_body, ok
 from modules.audit import log_event
 from modules.authentication import public_user
@@ -36,13 +36,20 @@ def store():
     active = next((c for c in categories if c["slug"] == category), None)
     in_cart = {i["product_id"]: i["quantity"] for i in cart_service.cart_summary(g.user["id"])["items"]}
     current = [o for o in orders.list_customer_orders(g.user["id"]) if o["is_active"]][:3]
+    if q:
+        personalisation.track(g.user["id"], "search", search_term=q)
+    recommended, rec_enabled = None, consent.is_permitted(g.user["id"], "personalised_recommendations")
+    if rec_enabled and not q and not category:
+        recommended = personalisation.recommendations(g.user, exclude_ids=list(in_cart))
     return render_template("customer/store.html", products=products, categories=categories, q=q,
-                           category=category, active_category=active, in_cart=in_cart, current_orders=current)
+                           category=category, active_category=active, in_cart=in_cart, current_orders=current,
+                           recommended=recommended, rec_enabled=rec_enabled)
 
 
 @bp.route("/customer/products/<int:product_id>")
 def product_detail(product_id):
     product = catalog.get_product(product_id)
+    personalisation.track(g.user["id"], "product_view", product_id=product_id, category_id=product["category_id"])
     in_cart = {i["product_id"]: i["quantity"] for i in cart_service.cart_summary(g.user["id"])["items"]}
     return render_template("customer/product.html", product=product, related=catalog.related_products(product),
                            in_cart=in_cart)
@@ -82,8 +89,22 @@ def orders_page():
 
 @bp.route("/customer/orders/<order_number>")
 def order_detail(order_number):
-    return render_template("customer/order_detail.html",
-                           order=orders.get_customer_order(g.user["id"], order_number))
+    order = orders.get_customer_order(g.user["id"], order_number)
+    live = None
+    tracking_on = tracking.tracking_enabled(g.user["id"])
+    if tracking_on and order["status"] in tracking.IN_TRANSIT:
+        live = tracking.live_tracking(g.user, order)
+    return render_template("customer/order_detail.html", order=order, live=live, tracking_on=tracking_on)
+
+
+@bp.route("/customer/notifications")
+def notifications_page():
+    items = notifications.list_for_user(g.user["id"])
+    unread = notifications.unread_count(g.user["id"])
+    if unread:
+        notifications.mark_all_read(g.user["id"])
+    return render_template("customer/notifications.html", items=items, unread=unread,
+                           promotions_on=consent.is_permitted(g.user["id"], "promotional_communication"))
 
 
 @bp.route("/customer/profile")
@@ -94,15 +115,19 @@ def profile_page():
 @bp.route("/customer/privacy")
 def privacy_page():
     uid = g.user["id"]
-    overview = {
-        "profile": _customer_profile(),
-        "address_count": query_value("SELECT COUNT(*) FROM addresses WHERE user_id = ? AND is_deleted = 0", (uid,), 0),
-        "order_count": query_value("SELECT COUNT(*) FROM orders WHERE customer_id = ?", (uid,), 0),
-        "consents": rows_to_dicts(query_all(
-            "SELECT purpose, status, lawful_basis, policy_version, recorded_at FROM consent_records"
-            " WHERE user_id = ? ORDER BY id DESC", (uid,))),
-    }
-    return render_template("customer/privacy.html", overview=overview)
+    prefs = consent.preferences(g.user)
+    groups = {}
+    for p in prefs:
+        groups.setdefault(p["data_category"], {"code": p["data_category"], "label": p["category_label"],
+                                               "purposes": []})["purposes"].append(p)
+    me = footprint.resolve_customer(g.user["public_id"])
+    fp = footprint.customer_footprint(me)
+    return render_template(
+        "customer/privacy.html", profile=_customer_profile(), groups=list(groups.values()),
+        optional=[p for p in prefs if p["optional"]], history=consent.history(uid, 100), footprint=fp,
+        preferences=personalisation.get_preferences(uid), categories=catalog.list_categories(),
+        address_count=query_value("SELECT COUNT(*) FROM addresses WHERE user_id = ? AND is_deleted = 0", (uid,), 0),
+        order_count=query_value("SELECT COUNT(*) FROM orders WHERE customer_id = ?", (uid,), 0))
 
 
 # Catalogue API ---------------------------------------------------------------------
@@ -148,7 +173,9 @@ def api_cart_add():
     qty = _qty(data, default=1)
     if qty < 1:
         raise ApiError("Quantity must be at least 1.", 422, "validation_error")
-    return ok(cart_service.add_item(g.user["id"], product_id, qty), 201)
+    summary = cart_service.add_item(g.user["id"], product_id, qty)
+    personalisation.track(g.user["id"], "add_to_cart", product_id=product_id)
+    return ok(summary, 201)
 
 
 @bp.route("/api/cart/items/<int:product_id>", methods=["PATCH"])

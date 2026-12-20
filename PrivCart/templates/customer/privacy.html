@@ -1,61 +1,125 @@
 {% extends "customer/_layout.html" %}
-{% from "_macros.html" import icon %}
+{% from "_macros.html" import icon, privacy_note %}
+{% from "_lineage.html" import lineage_view %}
 {% block title %}Privacy Centre{% endblock %}
+{% block body_attrs %}data-live{% endblock %}
 {% block content %}
-<div class="page-head"><div><span class="eyebrow">Privacy Centre</span><h1>Your data, in one place</h1><p>See what PrivCart holds about you and who can see it. More controls are on the way.</p></div></div>
-<div class="grid grid-2">
-  <section class="card">
-    <div class="card-head"><h2>Personal information overview</h2></div>
-    <div class="card-body stack">
-      <dl class="dl">
-        <dt>Customer ID</dt><dd class="mono">{{ overview.profile.customer_code }}</dd>
-        <dt>Name</dt><dd>{{ current_user.full_name }}</dd>
-        <dt>Email</dt><dd>{{ current_user.email }}</dd>
-        <dt>Phone</dt><dd>{{ current_user.phone or '—' }}</dd>
-        <dt>Saved addresses</dt><dd>{{ overview.address_count }}</dd>
-        <dt>Orders</dt><dd>{{ overview.order_count }} (each keeps a copy of its delivery address)</dd>
-        <dt>Account created</dt><dd>{{ current_user.created_at|dt('date') }}</dd>
-      </dl>
-      <a class="btn btn-sm" href="{{ url_for('customer.profile_page') }}">Edit personal details</a>
-    </div>
-  </section>
-  <section class="card">
-    <div class="card-head"><h2>Who can see what</h2></div>
-    <div class="table-wrap">
-      <table class="table table-compact small">
-        <thead><tr><th>Who</th><th>Sees</th><th>When</th></tr></thead>
-        <tbody>
-          <tr><td class="strong">Stores</td><td>First name and last initial, delivery area, items, your note</td><td>For orders you place with them</td></tr>
-          <tr><td class="strong">Delivery partner</td><td>Name, phone, full address, instructions</td><td>Only while carrying your order; masked afterwards</td></tr>
-          <tr><td class="strong">Admins</td><td>Account status and order references</td><td>For platform operations</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+<div class="page-head">
+  <div><span class="eyebrow">Privacy Control Centre</span><h1>Your data, your choices</h1><p>See what we collect and why, choose what's optional, and trace where your data lives.</p></div>
+  <span class="badge plain mono">{{ profile.customer_code }}</span>
 </div>
-<div class="spacer"></div>
+
+<nav class="tabs" aria-label="Privacy sections">
+  <a href="#permissions" class="is-active">Permissions</a>
+  <a href="#categories">What we collect</a>
+  <a href="#footprint">Data footprint</a>
+  <a href="#history">Consent history</a>
+</nav>
+
+<div data-region="privacy" class="stack-lg">
+<section id="permissions" class="stack">
+  <div class="row-between"><h2>Optional permissions</h2><span class="small muted">Each one is separate. Off until you turn it on.</span></div>
+  <div class="grid grid-2">
+    {% for p in optional %}
+    <article class="card consent-card {{ 'is-on' if p.permitted }}">
+      <div class="card-body stack-sm">
+        <div class="row-between">
+          <div><span class="eyebrow">{{ p.category_label }}</span><h3>{{ p.title }}</h3></div>
+          <label class="toggle" title="{{ 'Withdraw' if p.permitted else 'Grant' }} {{ p.title }}">
+            <input type="checkbox" {{ 'checked' if p.permitted }} data-toggle-url="#" data-on-url="/api/consent/{{ p.code }}/grant" data-off-url="/api/consent/{{ p.code }}/withdraw" data-success-message="{{ p.title }}: permission granted" data-off-message="{{ p.title }}: permission withdrawn" aria-label="{{ p.title }}">
+            <span class="track"></span>
+          </label>
+        </div>
+        <p class="small">{{ p.purpose }}</p>
+        <p class="xsmall muted">{{ p.why_collected }}</p>
+        {% if p.withdraw_effect %}<p class="xsmall"><span class="strong">If off:</span> {{ p.withdraw_effect }}</p>{% endif %}
+        <div class="consent-meta xsmall muted">
+          <span>Status: <span class="strong {{ 'text-ok' if p.permitted }}">{{ 'Granted' if p.permitted else ('Withdrawn' if p.status == 'withdrawn' else 'Not granted') }}</span></span>
+          <span>Version {{ p.version or p.current_version }}{% if p.stale %} (update needed){% endif %}</span>
+          <span>{% if p.changed_at %}Changed {{ p.changed_at|dt }}{% else %}Never changed{% endif %}</span>
+        </div>
+        <div class="consent-meta xsmall muted"><span>Used by: {% for s in p.services %}{{ s.name }}{{ ', ' if not loop.last }}{% endfor %}</span><span>Retention: {{ p.retention }}</span></div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {{ privacy_note('Turning a permission off stops that processing on our servers straight away. It does not change who can see your order: stores and riders only ever see what they need to fulfil it.') }}
+</section>
+
 <section class="card">
-  <div class="card-head"><h2>Consent records</h2><span class="small muted">Kept separately from your profile</span></div>
-  <div class="table-wrap">
+  <div class="card-head"><h2>Shopping preferences</h2><span class="small muted">{% if preferences.in_use %}<span class="badge badge-ok plain">In use</span>{% elif preferences.saved %}<span class="badge badge-warn plain">Saved but not used</span>{% else %}Not saved{% endif %}</span></div>
+  {% set pref_allowed = (optional|selectattr('code', 'equalto', 'shopping_personalisation')|first).permitted %}
+  <form class="card-body stack" data-api-form data-method="PUT" action="/api/preferences" data-success="reload" data-success-message="Preferences saved">
+    {% if not pref_allowed %}<div class="alert alert-info small">Turn on “Shopping preferences” above to save or change these. {% if preferences.saved %}What you saved earlier is kept but not used.{% endif %}</div>{% endif %}
+    <fieldset class="field" {{ 'disabled' if not pref_allowed }}>
+      <span class="label">Favourite categories</span>
+      <div class="chips wrap">
+        {% for c in categories %}<label class="chip chip-check"><input type="checkbox" name="fav-{{ c.slug }}" value="{{ c.slug }}" {{ 'checked' if c.slug in preferences.favourite_categories }}> {{ c.name }}</label>{% endfor %}
+      </div>
+      <input type="hidden" name="favourite_categories" value="{{ preferences.favourite_categories|join(',') }}" data-collect-checks="fav-">
+      <div class="field-error"></div>
+    </fieldset>
+    <div class="field"><label for="diet">Dietary notes (optional)</label><input class="input" id="diet" name="dietary_notes" maxlength="200" value="{{ preferences.dietary_notes or '' }}" {{ 'disabled' if not pref_allowed }}><div class="field-error"></div></div>
+    <div class="form-error hidden" role="alert"></div>
+    <div><button class="btn" type="submit" {{ 'disabled' if not pref_allowed }}>Save preferences</button></div>
+  </form>
+</section>
+
+<section id="categories" class="stack">
+  <h2>What we collect and why</h2>
+  <div class="card table-wrap">
     <table class="table">
-      <thead><tr><th>Purpose</th><th>Status</th><th>Basis</th><th>Policy version</th><th>Recorded</th></tr></thead>
+      <thead><tr><th>Data category</th><th>Purpose</th><th>Basis</th><th>Used by</th><th>Status</th><th>Since</th></tr></thead>
       <tbody>
-      {% for c in overview.consents %}
-        <tr><td>{{ c.purpose.replace('_', ' ').capitalize() }}</td><td><span class="badge {{ 'badge-ok' if c.status == 'granted' else 'badge-bad' }}">{{ c.status.capitalize() }}</span></td><td>{{ c.lawful_basis.replace('_', ' ') }}</td><td class="mono">{{ c.policy_version }}</td><td>{{ c.recorded_at|dt }}</td></tr>
-      {% else %}
-        <tr><td colspan="5" class="muted">No consent records.</td></tr>
-      {% endfor %}
+      {% for grp in groups %}{% for p in grp.purposes %}
+        <tr>
+          <td>{% if loop.first %}<span class="strong">{{ grp.label }}</span>{% endif %}</td>
+          <td><div>{{ p.title }}</div><div class="xsmall muted">{{ p.purpose }}</div></td>
+          <td class="small">{{ 'Your consent' if p.lawful_basis == 'consent' else 'Needed for the service' if p.lawful_basis == 'contract' else 'Legitimate interest' }}</td>
+          <td class="small">{% for s in p.services %}{{ s.name }}{{ ', ' if not loop.last }}{% endfor %}</td>
+          <td>{% if not p.optional %}<span class="badge plain">Required</span>{% elif p.permitted %}<span class="badge badge-ok plain">Granted</span>{% else %}<span class="badge badge-warn plain">{{ 'Withdrawn' if p.status == 'withdrawn' else 'Off' }}</span>{% endif %}</td>
+          <td class="small nowrap">{{ p.changed_at|dt('date') }}</td>
+        </tr>
+      {% endfor %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="grid grid-3">
+    <div class="card kpi"><div class="kpi-label">Account</div><div class="kpi-value small-kpi">{{ current_user.full_name }}</div><div class="kpi-sub">{{ current_user.email }}{% if current_user.phone %} · {{ current_user.phone }}{% endif %}</div></div>
+    <div class="card kpi"><div class="kpi-label">Saved addresses</div><div class="kpi-value">{{ address_count }}</div><div class="kpi-sub"><a href="{{ url_for('customer.profile_page') }}">Manage</a></div></div>
+    <div class="card kpi"><div class="kpi-label">Orders</div><div class="kpi-value">{{ order_count }}</div><div class="kpi-sub">Each keeps a copy of its delivery address</div></div>
+  </div>
+</section>
+
+<section id="footprint" class="stack">
+  <div class="row-between"><h2>Where your data lives</h2><span class="small muted">{{ footprint.summary.storage_locations }} storage locations · {{ footprint.summary.services }} services</span></div>
+  {{ lineage_view(footprint, 'my-fp', url_for('customer.privacy_page') ~ '#footprint') }}
+</section>
+
+<section id="history" class="card">
+  <div class="card-head"><h2>Consent history</h2><span class="small muted">Tamper-evident: each entry is SHA-256 chained to the one before</span></div>
+  <div class="table-wrap">
+    <table class="table table-compact small">
+      <thead><tr><th>When</th><th>Permission</th><th>Change</th><th>Version</th><th>By</th><th>Record hash</th></tr></thead>
+      <tbody>
+      {% for h in history %}
+        <tr>
+          <td class="nowrap">{{ h.created_at|dt }}</td>
+          <td>{{ h.purpose_title or h.purpose_code }}</td>
+          <td><span class="muted">{{ h.previous_status.replace('_', ' ') }}</span> → <span class="strong">{{ h.new_status.replace('_', ' ') }}</span></td>
+          <td class="mono">{{ h.policy_version }}</td>
+          <td>{{ 'You' if h.actor_role == 'customer' else role_labels.get(h.actor_role, h.actor_role) }} <span class="xsmall muted">({{ h.source.replace('_', ' ') }})</span></td>
+          <td class="mono xsmall muted" title="{{ h.hash }}">{{ h.hash[:12] }}…</td>
+        </tr>
+      {% else %}<tr><td colspan="6"><div class="empty small">No consent changes yet.</div></td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
 </section>
-<div class="spacer"></div>
-<section class="stack">
-  <h2>Coming soon</h2>
-  <div class="placeholder-list">
-    <div class="placeholder-item"><div class="row">{{ icon('eye') }}<div><div class="strong">Privacy settings</div><div class="small muted">Choose how your data is used for recommendations and communications.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
-    <div class="placeholder-item"><div class="row">{{ icon('check') }}<div><div class="strong">Consent management</div><div class="small muted">Grant or withdraw consent for each purpose, with a full history.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
-    <div class="placeholder-item"><div class="row">{{ icon('trash') }}<div><div class="strong">Data deletion request</div><div class="small muted">Ask PrivCart to erase your personal data and get a certificate when it's done.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
-  </div>
+
+<section class="placeholder-list">
+  <div class="placeholder-item"><div class="row">{{ icon('trash') }}<div><div class="strong">Data deletion request</div><div class="small muted">Ask PrivCart to erase your personal data and get a certificate when it's done.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
 </section>
+</div>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/lineage.js') }}"></script>{% endblock %}

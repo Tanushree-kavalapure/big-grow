@@ -9,9 +9,10 @@ event, and only then broadcast over Socket.IO.
     placed -> rejected (business)   placed -> cancelled (customer)
 """
 from database.db import get_db, query_all, query_one, rows_to_dicts
-from modules import realtime
+from modules import notifications, realtime, tracking
 from modules.api import ApiError, Conflict, NotFound
 from modules.audit import log_event
+from modules.data_access import record_access, record_denied
 from modules.cart import cart_summary, get_or_create_cart
 from modules.identifiers import new_order_number, prefixed_code, unique_code, utc_now
 from modules.privacy import business_customer_view
@@ -104,6 +105,8 @@ def place_orders(customer, address_id, notes=None):
             db.execute(
                 "INSERT INTO order_status_history (order_id, from_status, to_status, actor_user_id, actor_role)"
                 " VALUES (?,?,?,?,?)", (order_id, None, "placed", customer["id"], "customer"))
+            notifications.notify_order_status(db, {"customer_id": customer["id"], "order_number": number},
+                                              label("placed"))
             log_event("order.placed", "order", number,
                       {"business_id": group["business_id"], "items": len(group["items"]),
                        "total_cents": group["total_cents"], "checkout_ref": checkout_ref},
@@ -111,6 +114,7 @@ def place_orders(customer, address_id, notes=None):
             created.append(order_id)
         cart = get_or_create_cart(customer["id"])
         db.execute("UPDATE carts SET status = 'converted', updated_at = ? WHERE id = ?", (utc_now(), cart["id"]))
+        db.execute("DELETE FROM cache_entries WHERE user_id = ?", (customer["id"],))  # suggestions are stale
         db.commit()
     except Exception:
         db.rollback()
@@ -119,6 +123,7 @@ def place_orders(customer, address_id, notes=None):
     orders = [dict(query_one("SELECT * FROM orders WHERE id = ?", (oid,))) for oid in created]
     for o in orders:
         realtime.notify_order_placed(o, label(o["status"]))
+    notifications.push(customer["id"])
     return orders
 
 
@@ -157,6 +162,12 @@ def apply_transition(order, to_status, actor, note=None, partner_id=None):
         assigned_partner = None
         if to_status == "ready_for_pickup":
             assigned_partner = deliveries.create_for_order(db, order["id"])
+        notifications.notify_order_status(db, order, label(to_status))
+        if to_status in tracking.IN_TRANSIT:
+            # Optional: live ETA via the maps provider, only with the customer's consent.
+            tracking.share_for_order(db, {**dict(order), "status": to_status}, actor=actor)
+        elif to_status in CLOSED_STATUSES:
+            tracking.complete_shares(db, order["order_number"])
         log_event("order.status_changed", "order", order["order_number"],
                   {"from": from_status, "to": to_status}, actor=actor, commit=False)
         db.commit()
@@ -167,6 +178,7 @@ def apply_transition(order, to_status, actor, note=None, partner_id=None):
     updated = dict(query_one("SELECT * FROM orders WHERE id = ?", (order["id"],)))
     delivery = query_one("SELECT id, partner_id FROM deliveries WHERE order_id = ?", (order["id"],))
     realtime.notify_order_status(updated, label(to_status), partner_id or (delivery["partner_id"] if delivery else None))
+    notifications.push(updated["customer_id"])
     if to_status == "ready_for_pickup":
         if assigned_partner:
             realtime.notify_delivery_assigned(assigned_partner, updated["order_number"], delivery["id"])
@@ -297,16 +309,25 @@ def list_business_orders(business_id, status=None, limit=200):
     return [business_order_view(r) for r in query_all(sql, params)]
 
 
+BUSINESS_CATEGORIES = ["name", "address", "purchase_history"]
+
+
 def _business_order_row(business_id, order_number):
     row = query_one(BUSINESS_ORDER_SELECT + " WHERE o.order_number = ? AND o.business_id = ?",
                     (order_number, business_id))
     if row is None:
+        other = query_one("SELECT customer_id FROM orders WHERE order_number = ?", (order_number,))
+        if other:  # a real order of another store: keep evidence of the attempt
+            record_denied(other["customer_id"], "business_dashboard", "orders", BUSINESS_CATEGORIES, "order",
+                          order_number, "Order belongs to another store")
         raise NotFound("Order not found.")
     return row
 
 
 def get_business_order(business_id, order_number):
     row = _business_order_row(business_id, order_number)
+    record_access(row["customer_id"], "business_dashboard", "orders", BUSINESS_CATEGORIES,
+                  purpose_code="order_history", entity_type="order", entity_id=order_number)
     o = business_order_view(row)
     o["items"] = order_items(row["id"])
     o["history"] = order_history(row["id"])
