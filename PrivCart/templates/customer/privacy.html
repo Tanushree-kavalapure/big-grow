@@ -6,7 +6,9 @@
 {% block content %}
 <div class="page-head">
   <div><span class="eyebrow">Privacy Control Centre</span><h1>Your data, your choices</h1><p>See what we collect and why, choose what's optional, and trace where your data lives.</p></div>
-  <span class="badge plain mono">{{ profile.customer_code }}</span>
+  <div class="row"><span class="badge plain mono">{{ profile.customer_code }}</span>
+    {% if erasure_active %}<a class="btn btn-sm" href="{{ url_for('customer.erasure_status_page', ref=erasure_active.request_ref) }}">Erasure request {{ erasure_active.request_ref }} · {{ erasure_active.status|capitalize }}</a>
+    {% else %}<a class="btn btn-sm btn-danger" href="{{ url_for('customer.erasure_page') }}">Delete My Data</a>{% endif %}</div>
 </div>
 
 <nav class="tabs" aria-label="Privacy sections">
@@ -118,8 +120,9 @@
   </div>
 </section>
 
-<section class="placeholder-list">
-  <div class="placeholder-item"><div class="row">{{ icon('trash') }}<div><div class="strong">Data deletion request</div><div class="small muted">Ask PrivCart to erase your personal data and get a certificate when it's done.</div></div></div><button class="btn btn-sm" disabled>Coming soon</button></div>
+<section class="placeholder-list" id="delete">
+  <div class="placeholder-item"><div class="row">{{ icon('trash') }}<div><div class="strong">Delete My Data</div><div class="small muted">See exactly what would be deleted, anonymised or kept by law, then request erasure. You'll confirm your password first.</div></div></div>
+    {% if erasure_active %}<a class="btn btn-sm" href="{{ url_for('customer.erasure_status_page', ref=erasure_active.request_ref) }}">Track request</a>{% else %}<a class="btn btn-sm btn-danger" href="{{ url_for('customer.erasure_page') }}">Delete My Data</a>{% endif %}</div>
 </section>
 </div>
 {% endblock %}

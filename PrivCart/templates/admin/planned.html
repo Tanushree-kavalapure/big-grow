@@ -7,6 +7,16 @@
   <span class="badge badge-info plain">Planned module</span>
   <h2>{{ title }}</h2>
   <p class="muted">{{ description }}</p>
+  {% if queue is not none %}
+  <div class="alert alert-warn small">Customers can already submit verified erasure requests. They stay Pending until this engine is implemented; nothing is deleted.</div>
+  <div class="card table-wrap"><table class="table table-compact small">
+    <thead><tr><th>Request</th><th>Customer</th><th>Status</th><th>Engine</th><th>Plan (delete / anonymise / keep / notify)</th><th>Submitted</th></tr></thead>
+    <tbody>{% for r in queue %}
+      <tr><td class="mono">{{ r.request_ref }}</td><td class="mono">{{ r.customer_code }}</td><td><span class="badge er-{{ r.status }}">{{ r.status_label }}</span></td><td>{{ r.engine_status.replace('_', ' ') }}</td>
+        <td class="num">{{ r.plan_summary.delete }} / {{ r.plan_summary.anonymise }} / {{ r.plan_summary.retain }} / {{ r.plan_summary.notify }}</td><td class="nowrap">{{ r.requested_at|dt }}</td></tr>
+    {% else %}<tr><td colspan="6"><div class="empty small">No erasure requests yet.</div></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
   <p class="small">This section is a placeholder. The module will be delivered in a later release and will build on the foundations already in place: the <span class="mono">consent_records</span> and <span class="mono">audit_logs</span> tables, stable customer and order identifiers, and the role-scoped data views in <span class="mono">modules/privacy.py</span>.</p>
 </div>
 {% endblock %}

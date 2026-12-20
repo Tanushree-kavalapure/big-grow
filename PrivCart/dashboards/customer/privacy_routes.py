@@ -7,7 +7,7 @@ Privacy Centre toggles only call these endpoints.
 from flask import Blueprint, g, request
 
 from database.db import query_one
-from modules import consent, footprint, notifications, personalisation, tracking
+from modules import consent, erasure, footprint, notifications, personalisation, tracking
 from modules.api import ApiError, NotFound, json_body, ok
 from modules.authorization import permission_required, protect_blueprint
 
@@ -122,3 +122,37 @@ def api_notifications():
 def api_notifications_read():
     notifications.mark_all_read(g.user["id"])
     return ok({"unread": 0})
+
+
+# Erasure requests ("Delete My Data") ---------------------------------------------------
+
+@bp.route("/api/erasure/plan")
+@permission_required("erasure:request_own")
+def api_erasure_plan():
+    return ok(erasure.build_plan(g.user))
+
+
+@bp.route("/api/erasure-requests")
+@permission_required("erasure:request_own")
+def api_erasure_requests():
+    return ok(erasure.list_requests(g.user["id"]))
+
+
+@bp.route("/api/erasure-requests", methods=["POST"])
+@permission_required("erasure:request_own")
+def api_create_erasure_request():
+    req = erasure.create_request(g.user, json_body())
+    req["redirect"] = f"/customer/privacy/erasure/{req['request_ref']}"
+    return ok(req, 201)
+
+
+@bp.route("/api/erasure-requests/<ref>")
+@permission_required("erasure:request_own")
+def api_erasure_request(ref):
+    return ok(erasure.get_request(g.user["id"], ref))
+
+
+@bp.route("/api/erasure-requests/<ref>/cancel", methods=["POST"])
+@permission_required("erasure:request_own")
+def api_cancel_erasure_request(ref):
+    return ok(erasure.cancel_request(g.user, ref))

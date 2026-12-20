@@ -535,3 +535,8 @@ fieldset[disabled] .chip-check { opacity: .55; cursor: not-allowed; }
 .is-focusing .lg-edge.is-hot { opacity: 1; stroke-width: 2.4; }
 .is-focusing .lg-node { opacity: .35; }
 .is-focusing .lg-node.is-hot { opacity: 1; }
+.er-pending { background: var(--warn-soft); color: var(--warn); }
+.er-processing { background: var(--info-soft); color: var(--info); }
+.er-completed { background: var(--ok-soft); color: var(--ok); }
+.er-failed { background: var(--bad-soft); color: var(--bad); }
+.er-cancelled { background: var(--neutral-soft); color: var(--muted); }

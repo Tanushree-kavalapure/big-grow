@@ -188,6 +188,23 @@ flask --app app set-password user_402               # imported accounts have no 
 
 Set `PRIVCART_AUTO_IMPORT_DATASET=0` to skip the automatic import.
 
+## Delete My Data (erasure requests)
+
+Privacy Centre → **Delete My Data** works like this:
+
+1. It shows a plan built from the customer's real footprint, listing every location as deleted, anonymised, kept (with the legal reason and retention period) or "processor asked to delete".
+2. The customer ticks an acknowledgement, types `DELETE MY DATA` and re-enters their password. Five wrong attempts in 15 minutes are throttled.
+3. The server records `erasure_requests` (ID `ER-YYMMDD-XXXXXX`, plan snapshot, re-authentication time) and an append-only `erasure_request_events` history.
+4. A partial unique index allows only one active request per customer.
+
+Order records are anonymised, not deleted: invoices must be kept for 7 years. Consent records are kept as proof.
+
+**The Automated Erasure Engine (Phases 7–8) is not implemented.** `modules/erasure.ENGINE_AVAILABLE`
+is `False`, so requests stay **Pending** with `engine_status = pending_implementation`, the UI says no
+data has been deleted, and `transition()` refuses `processing`/`completed`. The engine will call
+`transition()` and execute the stored plan. While a request is active, the footprint marks the affected
+locations **Pending Erasure**.
+
 ## Order lifecycle
 
 ```
@@ -268,7 +285,7 @@ cd PrivCart
 python -m pytest
 ```
 
-The suite (81 tests) covers the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
+The suite (91 tests) covers erasure requests, the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
 credentials, CSRF, role restrictions and ownership checks, catalogue, cart,
 checkout and stock, business order handling and inventory, delivery
 assignment, decline, claim and status flow, data minimisation for businesses

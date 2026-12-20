@@ -3,7 +3,7 @@ from flask import Blueprint, g, redirect, render_template, request, url_for
 
 from database.db import get_db, query_all, query_one, query_value, rows_to_dicts
 from modules import cart as cart_service
-from modules import catalog, consent, footprint, notifications, orders, personalisation, tracking
+from modules import catalog, consent, erasure, footprint, notifications, orders, personalisation, tracking
 from modules.api import PHONE_RE, POSTAL_RE, ApiError, NotFound, Validator, json_body, ok
 from modules.audit import log_event
 from modules.authentication import public_user
@@ -135,7 +135,7 @@ def privacy_page():
         "customer/privacy.html", profile=_customer_profile(), groups=list(groups.values()),
         optional=[p for p in prefs if p["optional"]], history=consent.history(uid, 100), footprint=fp,
         preferences=personalisation.get_preferences(uid), categories=catalog.list_categories(),
-        minor=consent.is_minor(uid),
+        minor=consent.is_minor(uid), erasure_active=erasure.active_request(uid),
         address_count=query_value("SELECT COUNT(*) FROM addresses WHERE user_id = ? AND is_deleted = 0", (uid,), 0),
         order_count=query_value("SELECT COUNT(*) FROM orders WHERE customer_id = ?", (uid,), 0))
 
@@ -361,3 +361,16 @@ def api_delete_address(address_id):
     log_event("address.deleted", "address", address_id, commit=False)
     db.commit()
     return ok({"deleted": True})
+
+
+@bp.route("/customer/privacy/erasure")
+def erasure_page():
+    active = erasure.active_request(g.user["id"])
+    return render_template("customer/erasure.html", plan=erasure.build_plan(g.user),
+                           requests=erasure.list_requests(g.user["id"]),
+                           active_ref=active["request_ref"] if active else None, confirm_text=erasure.CONFIRM_TEXT)
+
+
+@bp.route("/customer/privacy/erasure/<ref>")
+def erasure_status_page(ref):
+    return render_template("customer/erasure_status.html", req=erasure.get_request(g.user["id"], ref))

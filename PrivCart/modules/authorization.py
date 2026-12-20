@@ -44,6 +44,7 @@ PERMISSIONS = {
         "consent:manage_own",
         "footprint:view_own",
         "notifications:read_own",
+        "erasure:request_own",
     },
     "business": {
         "business:dashboard",
@@ -73,6 +74,7 @@ PERMISSIONS = {
         "admin:activity:read",
         "admin:consent:read",
         "admin:footprint:read",
+        "admin:erasure:read",
         "profile:manage_own",
     },
 }

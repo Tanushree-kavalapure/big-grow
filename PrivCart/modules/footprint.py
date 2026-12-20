@@ -29,11 +29,11 @@ STATUSES = {
     "stored": {"label": "Stored", "supported": True},
     "active_processing": {"label": "Active Processing", "supported": True},
     "restricted": {"label": "Restricted", "supported": True},
-    "pending_erasure": {"label": "Pending Erasure", "supported": False},
+    "pending_erasure": {"label": "Pending Erasure", "supported": True},
     "erased": {"label": "Erased", "supported": False},
     "unauthorised_access": {"label": "Unauthorised Access", "supported": True},
 }
-PRECEDENCE = ["unauthorised_access", "restricted", "active_processing", "stored"]
+PRECEDENCE = ["unauthorised_access", "pending_erasure", "restricted", "active_processing", "stored"]
 ACTIVE_ORDER = "('placed','accepted','preparing','ready_for_pickup','picked_up','out_for_delivery')"
 ACTIVE_DELIVERY = "('assigned','accepted','picked_up','out_for_delivery')"
 
@@ -201,6 +201,8 @@ def customer_footprint(customer, category=None, layer=None):
     allowed = permissions(uid)
     records = current_records(uid)
     minor = is_minor(uid)
+    from modules.erasure import pending_locations
+    erasing = pending_locations(uid)  # set only while an erasure request is pending/processing
     lineage = [dict(r) for r in query_all("SELECT * FROM data_lineage ORDER BY id")]
     found = discover(uid)
     service_access = _service_access(uid)
@@ -237,6 +239,8 @@ def customer_footprint(customer, category=None, layer=None):
                 consent_status = "not_granted"
         if (loc, cat) in denied:
             status = "unauthorised_access"
+        elif loc in erasing:
+            status = "pending_erasure"
         elif consent_status in ("withdrawn", "not_granted", "restricted_minor"):
             status = "restricted"
         elif info["active"]:

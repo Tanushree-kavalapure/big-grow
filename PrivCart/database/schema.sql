@@ -577,3 +577,45 @@ CREATE TABLE IF NOT EXISTS legacy_log_entries (
     UNIQUE (source_code, line_number)
 );
 CREATE INDEX IF NOT EXISTS idx_legacy_log_user ON legacy_log_entries(user_id);
+
+-- ===========================================================================
+-- Erasure requests ("Delete My Data"). The request workflow is live; the
+-- Automated Erasure Engine (Phases 7-8) will execute the stored plan. Until
+-- then requests stay Pending and no data is changed.
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS erasure_requests (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_ref     TEXT    NOT NULL UNIQUE,          -- e.g. ER-261220-7K2M9Q
+    user_id         INTEGER NOT NULL REFERENCES users(id),
+    subject_ref     TEXT    NOT NULL,                 -- users.public_id at request time
+    status          TEXT    NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'processing', 'completed', 'failed', 'cancelled')),
+    engine_status   TEXT    NOT NULL DEFAULT 'pending_implementation',
+    plan            TEXT    NOT NULL,                 -- JSON: what will be deleted / anonymised / retained, and why
+    plan_version    TEXT    NOT NULL,
+    reason          TEXT,
+    reauthenticated_at TEXT NOT NULL,
+    failure_reason  TEXT,
+    requested_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    completed_at    TEXT
+);
+-- At most one active request per customer, enforced by the database.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_erasure_one_active ON erasure_requests(user_id)
+    WHERE status IN ('pending', 'processing');
+
+CREATE TABLE IF NOT EXISTS erasure_request_events (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id      INTEGER NOT NULL REFERENCES erasure_requests(id),
+    from_status     TEXT,
+    to_status       TEXT    NOT NULL,
+    actor_user_id   INTEGER REFERENCES users(id),
+    actor_role      TEXT,
+    note            TEXT,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_erasure_events_request ON erasure_request_events(request_id);
+CREATE TRIGGER IF NOT EXISTS trg_erasure_events_no_update BEFORE UPDATE ON erasure_request_events
+BEGIN SELECT RAISE(ABORT, 'erasure_request_events is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_erasure_events_no_delete BEFORE DELETE ON erasure_request_events
+BEGIN SELECT RAISE(ABORT, 'erasure_request_events is append-only'); END;

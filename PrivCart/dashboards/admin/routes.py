@@ -172,7 +172,11 @@ def planned_module(slug):
     if slug not in PLANNED_MODULES:
         abort(404)
     title, description = PLANNED_MODULES[slug]
-    return render_template("admin/planned.html", slug=slug, title=title, description=description)
+    queue = None
+    if slug == "automated-erasure":
+        from modules.erasure import admin_queue
+        queue = admin_queue()
+    return render_template("admin/planned.html", slug=slug, title=title, description=description, queue=queue)
 
 
 # API ---------------------------------------------------------------------------
