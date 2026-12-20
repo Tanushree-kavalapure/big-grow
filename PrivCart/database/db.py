@@ -67,6 +67,15 @@ def _migrate(conn):
         cols = {r[1] for r in conn.execute("PRAGMA table_info(customer_profiles)")}
         if "date_of_birth" not in cols:
             conn.execute("ALTER TABLE customer_profiles ADD COLUMN date_of_birth TEXT")
+    for table, column, ddl in (("erasure_requests", "access_token_hash", "TEXT"),
+                               ("erasure_requests", "attempts", "INTEGER NOT NULL DEFAULT 0"),
+                               ("external_identities", "erased_at", "TEXT")):
+        if table in tables and column not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    if "erasure_requests" in tables:
+        # Requests made before the engine existed are queued for it now.
+        conn.execute("UPDATE erasure_requests SET engine_status = 'queued'"
+                     " WHERE engine_status = 'pending_implementation' AND status = 'pending'")
     if "data_inventory" in tables:
         ddl = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'data_inventory'").fetchone()[0]
         if "'backups'" not in ddl:
@@ -102,7 +111,7 @@ def ensure_database(app):
         if (app.config.get("AUTO_IMPORT_DATASET") and dataset_dir and os.path.exists(os.path.join(dataset_dir, "shop.db"))
                 and conn.execute("SELECT 1 FROM dataset_sources WHERE source_code = 'shop_db.users'").fetchone() is None):
             from database.dataset_import import import_dataset
-            report = import_dataset(conn, dataset_dir)
+            report = import_dataset(conn, dataset_dir, app.config.get("SECRET_KEY"))
             app.logger.info("Imported dataset: %s", {s["source"]: s["records"] for s in report["sources"]})
     finally:
         conn.close()
@@ -140,7 +149,7 @@ def register_db(app):
         conn = connect(app.config["DATABASE"])
         try:
             init_schema(conn)
-            report = import_dataset(conn, dataset_dir or app.config["DATASET_DIR"])
+            report = import_dataset(conn, dataset_dir or app.config["DATASET_DIR"], app.config.get("SECRET_KEY"))
         finally:
             conn.close()
         for s in report["sources"]:
@@ -148,6 +157,23 @@ def register_db(app):
         click.echo(f"Customers created: {report['customers_created']}  Warnings: {len(report['warnings'])}")
         for w in report["warnings"][:20]:
             click.echo(f"  ! {w}")
+
+    @app.cli.command("process-erasures")
+    def process_erasures_command():
+        """Run the erasure worker once (queued, waiting, failed and processor confirmations)."""
+        from modules.erasure_engine import run_queue
+        with app.app_context():
+            done = run_queue()
+        click.echo(f"Processed {len(done)} request(s): {', '.join(done) or '-'}")
+
+    @app.cli.command("run-retention")
+    @click.option("--dry-run", is_flag=True, help="Report eligible rows without changing anything.")
+    def run_retention_command(dry_run):
+        """Apply all active retention policies."""
+        from modules.retention import run_all
+        with app.app_context():
+            for r in run_all(dry_run=dry_run, triggered_by="cli"):
+                click.echo(f"  {r['policy']:<26} eligible {r['eligible']:>5}  affected {r['affected']:>5}  {r['status']}")
 
     @app.cli.command("set-password")
     @click.argument("ref")

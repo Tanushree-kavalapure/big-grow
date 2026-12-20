@@ -106,13 +106,17 @@ def _parse_kv(rest):
 
 
 class _Importer:
-    def __init__(self, conn, root):
+    def __init__(self, conn, root, key=None):
         self.conn = conn
+        self.key = key or ""
+        self.suppression = {r[0] for r in conn.execute("SELECT identifier_hash FROM erasure_suppressions")} \
+            if key else set()
         self.root = os.path.abspath(root)
         self.by_external = {}   # user_NNN -> {id, public_id, phone, email, name, address}
         self.by_email = {}
         self.by_phone = {}
-        self.report = {"sources": [], "warnings": []}
+        self.report = {"sources": [], "warnings": [], "suppressed_records": 0}
+        self.erased = set()     # source ids of people erased in PrivCart
 
     # -- helpers ---------------------------------------------------------------
     def rel(self, path):
@@ -126,6 +130,17 @@ class _Importer:
                    record_count = excluded.record_count, linked_count = excluded.linked_count""",
             (code, location, self.rel(path) + suffix, _sha256(path), records, linked))
         self.report["sources"].append({"source": code, "location": location, "records": records, "linked": linked})
+
+    def suppressed(self, external_id=None, email=None, phone=None):
+        """True if the record belongs to someone erased in PrivCart (checked by keyed hash)."""
+        if not self.suppression:
+            return False
+        checks = [("external_id", external_id), ("email", (email or "").lower() or None),
+                  ("phone", normalise_phone(phone))]
+        hit = any(v and suppression_hash(self.key, k, v) in self.suppression for k, v in checks)
+        if hit:
+            self.report["suppressed_records"] += 1
+        return hit
 
     def person(self, external_id):
         p = self.by_external.get(external_id)
@@ -145,8 +160,12 @@ class _Importer:
         created = 0
         for r in rows:
             existing = self.conn.execute(
-                "SELECT user_id FROM external_identities WHERE source_system = ? AND external_id = ?",
+                "SELECT user_id, erased_at FROM external_identities WHERE source_system = ? AND external_id = ?",
                 (SOURCE_SYSTEM, r["id"])).fetchone()
+            if (existing and existing["erased_at"]) or self.suppressed(r["id"], r["email"], r["phone"]):
+                # Right to erasure: never re-import a person who was erased.
+                self.erased.add(r["id"])
+                continue
             if existing:
                 uid = existing["user_id"]
             else:
@@ -183,6 +202,7 @@ class _Importer:
             self.by_email[p["email"]] = p
             self.by_phone[p["phone_n"]] = p
         self.report["customers_created"] = created
+        self.report["erased_skipped"] = sorted(self.erased)
         self.source("shop_db.users", "users", path, len(rows), len(self.by_external), "#users")
 
     # -- shop.db tables -----------------------------------------------------------
@@ -195,6 +215,8 @@ class _Importer:
     def _orders(self, code, rows):
         linked = 0
         for r in rows:
+            if r["user_id"] in self.erased or self.suppressed(r["user_id"], phone=r["ship_phone"]):
+                continue
             p = self.person(r["user_id"])
             self.check_phone(p, r["ship_phone"], f"{code} order {r['order_id']}")
             self.conn.execute(
@@ -211,6 +233,8 @@ class _Importer:
         rows = shop.execute("SELECT * FROM tickets ORDER BY id").fetchall()
         linked = 0
         for r in rows:
+            if r["user_id"] in self.erased or self.suppressed(r["user_id"]):
+                continue
             p = self.person(r["user_id"])
             self.conn.execute(
                 """INSERT OR IGNORE INTO support_tickets (source_code, source_ticket_id, user_id, external_user_id,
@@ -225,6 +249,8 @@ class _Importer:
         rows = shop.execute("SELECT rowid AS n, * FROM marketing_list ORDER BY rowid").fetchall()
         linked = 0
         for r in rows:
+            if self.suppressed(email=r["email"], phone=r["phone"]):
+                continue
             p, method = self.by_email.get((r["email"] or "").lower()), "email"
             if p is None:
                 p, method = self.by_phone.get(normalise_phone(r["phone"])), "phone"
@@ -248,6 +274,8 @@ class _Importer:
                 events = json.load(fh)
             linked = 0
             for i, e in enumerate(events):
+                if e.get("user") in self.erased or self.suppressed(e.get("user"), phone=e.get("phone_hash_hint")):
+                    continue
                 p = self.person(e.get("user"))
                 self.check_phone(p, e.get("phone_hash_hint"), f"{code} #{i}")
                 self.conn.execute(
@@ -273,6 +301,8 @@ class _Importer:
                 entries = json.load(fh)
             linked = 0
             for external_id, v in entries.items():
+                if external_id in self.erased or self.suppressed(external_id, v.get("email")):
+                    continue
                 p = self.person(external_id)
                 self.conn.execute(
                     """INSERT OR IGNORE INTO legacy_session_cache (source_code, user_id, external_user_id, name, email,
@@ -288,6 +318,8 @@ class _Importer:
                 rows = json.load(fh)
             linked = 0
             for r in rows:
+                if r["id"] in self.erased or self.suppressed(r["id"], r.get("email"), r.get("phone")):
+                    continue
                 p = self.person(r["id"])
                 self.conn.execute(
                     """INSERT OR IGNORE INTO legacy_user_records (source_code, user_id, external_user_id, name, email,
@@ -312,6 +344,9 @@ class _Importer:
                 else:
                     logged_at, level, event, rest = m.groups()
                     fields = _parse_kv(rest)
+                if fields.get("user") in self.erased or self.suppressed(fields.get("user"), fields.get("email"),
+                                                                        fields.get("phone")):
+                    continue
                 p = self.by_external.get(fields.get("user"))
                 cats = set(detect_pii(raw, p))
                 if "ip" in fields:
@@ -354,6 +389,8 @@ class _Importer:
                     external = pm.group(1) if pm else None
                 else:
                     self.report["warnings"].append(f"access.log line {n} has an unknown format; kept raw")
+                if external and (external in self.erased or self.suppressed(external)):
+                    continue
                 p = self.by_external.get(external) if external else None
                 cur = self.conn.execute(
                     """INSERT OR IGNORE INTO legacy_log_entries (source_code, line_number, logged_at, level, event,
@@ -376,15 +413,23 @@ class _Importer:
         self.source("access.log", "legacy_staff_console", path, n, linked)
 
 
-def import_dataset(conn, root):
-    """Import everything under `root`. Returns a report. Commits on success."""
+def suppression_hash(key, kind, value):
+    import hmac
+    return hmac.new(str(key).encode(), f"{kind}:{value}".encode(), hashlib.sha256).hexdigest()
+
+
+def import_dataset(conn, root, key=None):
+    """Import everything under `root`. Returns a report. Commits on success.
+
+    `key` (the app's SECRET_KEY) enables the erasure suppression list.
+    """
     root = os.path.abspath(root)
     db_path = os.path.join(root, "shop.db")
     if not os.path.exists(db_path):
         raise FileNotFoundError(f"No shop.db in {root}")
     shop = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     shop.row_factory = sqlite3.Row
-    imp = _Importer(conn, root)
+    imp = _Importer(conn, root, key)
     try:
         imp.users(shop)
         imp.orders(shop)

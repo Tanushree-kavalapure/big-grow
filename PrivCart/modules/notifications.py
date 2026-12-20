@@ -26,6 +26,15 @@ def notify_order_status(db, order, status_label):
          f"Your order {order['order_number']} is now {status_label.lower()}.", order["order_number"]))
 
 
+def notify_erasure(db, user_id, ref, message):
+    """In-app progress update for an erasure request. Caller commits."""
+    db.execute(
+        """INSERT INTO notifications (public_id, user_id, channel, category, purpose_code, data_category, subject,
+               body) VALUES (?,?,?,?,?,?,?,?)""",
+        (new_public_id(), user_id, "in_app", "transactional", "account_communication", "email",
+         f"Erasure request {ref}", message))
+
+
 def push(user_id):
     realtime.notify_user(user_id, "notification:new", {"unread": unread_count(user_id)})
 

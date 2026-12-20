@@ -298,6 +298,8 @@ def ensure_reference_data(conn):
                ON CONFLICT(source_code, target_code, data_category, purpose_code)
                DO UPDATE SET relationship = excluded.relationship, description = excluded.description""", row)
     conn.commit()
+    from modules.retention import ensure_policies
+    ensure_policies(conn)
     # Older databases: chain any consent records that predate the audit log.
     from modules.consent import backfill_audit_chain
     backfill_audit_chain(conn)

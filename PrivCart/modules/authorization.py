@@ -75,6 +75,8 @@ PERMISSIONS = {
         "admin:consent:read",
         "admin:footprint:read",
         "admin:erasure:read",
+        "admin:erasure:manage",
+        "admin:retention:manage",
         "profile:manage_own",
     },
 }

@@ -540,3 +540,8 @@ fieldset[disabled] .chip-check { opacity: .55; cursor: not-allowed; }
 .er-completed { background: var(--ok-soft); color: var(--ok); }
 .er-failed { background: var(--bad-soft); color: var(--bad); }
 .er-cancelled { background: var(--neutral-soft); color: var(--muted); }
+.task-pending { background: var(--neutral-soft); color: var(--muted); }
+.task-running { background: var(--info-soft); color: var(--info); }
+.task-completed { background: var(--ok-soft); color: var(--ok); }
+.task-failed { background: var(--bad-soft); color: var(--bad); }
+.task-awaiting_third_party { background: var(--warn-soft); color: var(--warn); }

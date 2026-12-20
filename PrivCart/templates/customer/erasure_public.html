@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_macros.html" import brand %}
+{% from "_erasure_progress.html" import progress %}
+{% block title %}Erasure request {{ req.request_ref }}{% endblock %}
+{% block body %}
+<main class="shop-main">
+  <div class="page-head"><div>{{ brand() }}<div class="spacer"></div><span class="eyebrow">Erasure request</span><h1 class="mono">{{ req.request_ref }}</h1><p>Submitted {{ req.requested_at|dt }}{% if req.completed_at %} · completed {{ req.completed_at|dt }}{% endif %}</p></div></div>
+  {% if req.status == 'completed' %}<div class="alert alert-success">Your data has been erased and every location verified. Records the law requires us to keep are anonymised and listed as exceptions on your certificate.</div><div class="spacer"></div>{% endif %}
+  {{ progress(req, url_for('erasure_public.certificate', ref=req.request_ref, token=token) if req.certificate else None) }}
+</main>
+{% endblock %}

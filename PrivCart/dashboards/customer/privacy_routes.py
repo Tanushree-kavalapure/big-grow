@@ -152,6 +152,16 @@ def api_erasure_request(ref):
     return ok(erasure.get_request(g.user["id"], ref))
 
 
+@bp.route("/api/erasure-requests/<ref>/certificate.pdf")
+@permission_required("erasure:request_own")
+def api_erasure_certificate(ref):
+    from dashboards.customer.erasure_public import _pdf
+    req = erasure.get_request(g.user["id"], ref)
+    if not req.get("certificate"):
+        raise NotFound("No certificate has been issued for this request yet.")
+    return _pdf(req["certificate"]["certificate_id"])
+
+
 @bp.route("/api/erasure-requests/<ref>/cancel", methods=["POST"])
 @permission_required("erasure:request_own")
 def api_cancel_erasure_request(ref):

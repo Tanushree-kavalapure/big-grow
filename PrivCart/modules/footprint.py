@@ -20,9 +20,12 @@ Statuses come from records, not assumptions:
   pending_erasure / erased   reserved for the erasure engine (later branch);
                        never shown until records support them
 """
+import json
+
 from database.db import query_all, query_one
 from database.reference_data import DATA_CATEGORIES
 from modules.api import NotFound
+from modules.erasure import ERASED
 from modules.consent import current_records, is_minor, list_purposes, permissions
 
 STATUSES = {
@@ -30,10 +33,10 @@ STATUSES = {
     "active_processing": {"label": "Active Processing", "supported": True},
     "restricted": {"label": "Restricted", "supported": True},
     "pending_erasure": {"label": "Pending Erasure", "supported": True},
-    "erased": {"label": "Erased", "supported": False},
+    "erased": {"label": "Erased", "supported": True},
     "unauthorised_access": {"label": "Unauthorised Access", "supported": True},
 }
-PRECEDENCE = ["unauthorised_access", "pending_erasure", "restricted", "active_processing", "stored"]
+PRECEDENCE = ["unauthorised_access", "pending_erasure", "restricted", "active_processing", "stored", "erased"]
 ACTIVE_ORDER = "('placed','accepted','preparing','ready_for_pickup','picked_up','out_for_delivery')"
 ACTIVE_DELIVERY = "('assigned','accepted','picked_up','out_for_delivery')"
 
@@ -71,8 +74,8 @@ def discover(uid):
     user = query_one("SELECT full_name, email, phone, is_active FROM users WHERE id = ?", (uid,))
     if user:
         live = 1 if user["is_active"] else 0
-        add("users", "name", 1 if user["full_name"] else 0, live)
-        add("users", "email", 1 if user["email"] else 0, live)
+        add("users", "name", 1 if user["full_name"] and user["full_name"] != ERASED else 0, live)
+        add("users", "email", 1 if user["email"] and not user["email"].endswith("@erased.invalid") else 0, live)
         add("users", "phone", 1 if user["phone"] else 0, live)
     add("customer_profiles", "name",
         _one("SELECT COUNT(*) FROM customer_profiles WHERE user_id = ? AND preferred_name IS NOT NULL", (uid,)), 1)
@@ -93,8 +96,10 @@ def discover(uid):
 
     orders = _one("SELECT COUNT(*) FROM orders WHERE customer_id = ?", (uid,))
     active_orders = _one(f"SELECT COUNT(*) FROM orders WHERE customer_id = ? AND status IN {ACTIVE_ORDER}", (uid,))
-    for cat in ("name", "phone", "address", "purchase_history"):
-        add("orders", cat, orders, active_orders)
+    identifiable = _one("SELECT COUNT(*) FROM orders WHERE customer_id = ? AND delivery_name != ?", (uid, ERASED))
+    for cat in ("name", "phone", "address"):
+        add("orders", cat, identifiable, active_orders)
+    add("orders", "purchase_history", orders, active_orders)
     add("order_items", "purchase_history",
         _one("SELECT COUNT(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.customer_id = ?", (uid,)),
         _one(f"SELECT COUNT(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.customer_id = ?"
@@ -139,8 +144,11 @@ def _discover_imported(uid, add):
     orders = _one("SELECT COUNT(*) FROM legacy_orders WHERE user_id = ? AND source_code = 'shop_db.orders'", (uid,))
     shipped = _one("SELECT COUNT(*) FROM legacy_orders WHERE user_id = ? AND source_code = 'shop_db.orders'"
                    " AND status = 'shipped'", (uid,))
-    for cat in ("purchase_history", "address", "phone"):
-        add("legacy_orders", cat, orders, shipped)
+    add("legacy_orders", "purchase_history", orders, shipped)
+    contact = _one("SELECT COUNT(*) FROM legacy_orders WHERE user_id = ? AND source_code = 'shop_db.orders'"
+                   " AND ship_address != ?", (uid, ERASED))
+    for cat in ("address", "phone"):
+        add("legacy_orders", cat, contact, shipped)
     exported = _one("SELECT COUNT(*) FROM legacy_orders WHERE user_id = ? AND source_code != 'shop_db.orders'", (uid,))
     for cat in ("purchase_history", "address", "phone"):
         add("legacy_orders_export", cat, exported, 0)
@@ -286,6 +294,24 @@ def customer_footprint(customer, category=None, layer=None):
             "entries": node_entries,
             "access": [a for a in access if a["service_code"] == code or a["location_code"] == code],
             "has_current_access": bool(service_access.get(code)),
+        }
+
+    # Locations a completed erasure request emptied: shown as Erased, backed by its task records.
+    from modules.erasure import erased_locations
+    for code, task in erased_locations(uid).items():
+        inv = inventory.get(code)
+        if inv is None:
+            continue
+        cats = json.loads(task["categories"] or "[]")
+        if code in nodes and nodes[code]["records"]:
+            nodes[code]["erasure"] = {"action": task["action"], "records_changed": task["records_affected"]}
+            continue
+        nodes[code] = {
+            "id": code, "label": inv["name"], "kind": inv["kind"], "tier": inv["tier"], "layer": inv["layer"],
+            "dashboard": inv["dashboard"], "description": inv["description"], "retention": inv["retention"],
+            "source_table": inv["source_table"], "status": "erased", "categories": cats, "records": 0,
+            "entries": [], "access": [], "has_current_access": False,
+            "erasure": {"action": task["action"], "records_changed": task["records_affected"]},
         }
 
     # Edges supported by records

@@ -1,38 +1,22 @@
 {% extends "customer/_layout.html" %}
+{% from "_erasure_progress.html" import progress %}
 {% block title %}Erasure request {{ req.request_ref }}{% endblock %}
+{% block body_attrs %}data-live{% endblock %}
 {% block content %}
 <nav class="crumbs"><a href="{{ url_for('customer.privacy_page') }}">Privacy Centre</a> / <a href="{{ url_for('customer.erasure_page') }}">Delete My Data</a> / {{ req.request_ref }}</nav>
 <div class="page-head">
   <div><span class="eyebrow">Erasure request</span><h1 class="mono">{{ req.request_ref }}</h1><p>Submitted {{ req.requested_at|dt }} · identity re-confirmed {{ req.reauthenticated_at|dt }}</p></div>
-  <div class="row"><span class="badge er-{{ req.status }}">{{ req.status_label }}</span>
-    {% if req.status == 'pending' %}<button class="btn btn-sm" data-api data-method="POST" data-url="/api/erasure-requests/{{ req.request_ref }}/cancel" data-confirm="Cancel this erasure request?" data-success="reload" data-success-message="Request cancelled">Cancel request</button>{% endif %}</div>
+  {% if req.status == 'pending' %}<button class="btn btn-sm" data-api data-method="POST" data-url="/api/erasure-requests/{{ req.request_ref }}/cancel" data-confirm="Cancel this erasure request?" data-success="reload" data-success-message="Request cancelled">Cancel request</button>{% endif %}
 </div>
-
-{% if req.is_active and req.pending_implementation %}
-<div class="alert alert-warn"><span class="strong">Pending Implementation.</span> Your request is recorded and verified, but the Automated Erasure Engine is not live yet. <span class="strong">No data has been deleted or anonymised.</span> This page will update when processing starts.</div>
-{% elif req.status == 'failed' %}<div class="alert alert-error">Processing failed: {{ req.failure_reason or 'unknown error' }}.</div>
-{% elif req.status == 'cancelled' %}<div class="alert alert-info">This request was cancelled. Your data was not changed.</div>{% endif %}
+{% if token %}
+<div class="alert alert-success"><span class="strong">Save your tracking link.</span> When erasure finishes your account is closed, so you won't be able to sign in. Use this link to follow progress and download your certificate (shown only once):<br>
+  <a class="mono small" href="{{ url_for('erasure_public.track', ref=req.request_ref, token=token, _external=True) }}">{{ url_for('erasure_public.track', ref=req.request_ref, token=token, _external=True) }}</a></div>
 <div class="spacer"></div>
-
-<div class="split">
-  <section class="card">
-    <div class="card-head"><h2>Planned actions</h2><span class="small muted">Plan v{{ req.plan_version }}, fixed when you submitted</span></div>
-    <div class="table-wrap"><table class="table table-compact small">
-      <thead><tr><th>Where</th><th class="right">Records</th><th>Action</th><th>Kept because</th></tr></thead>
-      <tbody>{% for i in req.plan['items'] %}
-        <tr><td>{{ i.location_name }}</td><td class="num">{{ i.records }}</td><td>{{ i.action_label }}</td><td class="xsmall muted">{{ i.legal_basis or '—' }}{% if i.retention %} · {{ i.retention }}{% endif %}</td></tr>
-      {% endfor %}</tbody>
-    </table></div>
-  </section>
-  <aside class="card card-pad stack">
-    <h2>Status history</h2>
-    <ol class="timeline">
-      {% for s in ['pending', 'processing', 'completed'] %}
-      {% set reached = req.events|selectattr('to_status', 'equalto', s)|list %}
-      <li class="{{ 'current' if req.status == s else 'done' if reached else 'todo' }}"><span class="dot"></span><span class="t-label">{{ s|capitalize }}</span><span class="t-time">{% if reached %}{{ reached[-1].created_at|dt }}{% endif %}</span></li>
-      {% endfor %}
-    </ol>
-    {% for e in req.events %}<p class="xsmall muted">{{ e.created_at|dt }} · {{ e.note }}</p>{% endfor %}
-  </aside>
+{% endif %}
+<div data-region="erasure">
+{% if req.status == 'cancelled' %}<div class="alert alert-info">This request was cancelled. Your data was not changed.</div><div class="spacer"></div>
+{% elif req.engine_status == 'waiting_active_orders' %}<div class="alert alert-info">Erasure will start once your orders in progress are delivered or cancelled; riders still need your address for them.</div><div class="spacer"></div>
+{% elif req.status == 'failed' %}<div class="alert alert-error">Some locations could not be erased yet. They will be retried automatically; nothing is reported as done until it is verified.</div><div class="spacer"></div>{% endif %}
+{{ progress(req, url_for('privacy.api_erasure_certificate', ref=req.request_ref) if req.certificate else None) }}
 </div>
 {% endblock %}

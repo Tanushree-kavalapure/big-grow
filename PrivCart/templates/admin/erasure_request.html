@@ -1,0 +1,11 @@
+{% extends "admin/_layout.html" %}
+{% from "_erasure_progress.html" import progress %}
+{% block title %}Erasure {{ req.request_ref }}{% endblock %}
+{% block heading %}<span class="mono">{{ req.request_ref }}</span>{% endblock %}
+{% block top_actions %}{% if req.status == 'failed' %}<button class="btn btn-sm btn-primary" data-api data-url="/api/admin/erasure/requests/{{ req.request_ref }}/retry" data-success="reload">Retry</button>{% elif req.status in ('pending', 'processing') %}<button class="btn btn-sm" data-api data-url="/api/admin/erasure/requests/{{ req.request_ref }}/process" data-success="reload">Process now</button>{% endif %}{% endblock %}
+{% block content %}
+<nav class="crumbs"><a href="{{ url_for('admin_erasure.overview') }}">Erasure &amp; Retention</a> / {{ req.request_ref }}</nav>
+<p class="small muted">Customer <span class="mono">{{ req.customer_ref }}</span> · submitted {{ req.requested_at|dt }}</p>
+<div class="spacer"></div>
+<div data-region="erasure">{{ progress(req, url_for('admin_erasure.certificate_pdf', certificate_id=req.certificate.certificate_id) if req.certificate else None) }}</div>
+{% endblock %}

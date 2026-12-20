@@ -358,6 +358,7 @@
       "order:status": (p) => `Order ${p.order_number}: ${p.status_label}`,
       "consent:changed": () => null,
       "notification:new": () => null,
+      "erasure:status": () => null,
     },
     business: {
       "order:new": (p) => `New order ${p.order_number}`,
@@ -369,7 +370,7 @@
       "order:status": () => null,
       "consent:changed": () => null,
     },
-    admin: { "order:activity": () => null, "consent:changed": () => null },
+    admin: { "order:activity": () => null, "consent:changed": () => null, "erasure:status": () => null },
   };
 
   function startRealtime() {

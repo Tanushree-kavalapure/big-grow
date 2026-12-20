@@ -1,0 +1,73 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Erasure & Retention{% endblock %}
+{% block heading %}Erasure &amp; Retention{% endblock %}
+{% block top_actions %}<button class="btn btn-sm" data-api data-url="/api/admin/erasure/run-worker" data-success="reload" data-success-message="Worker run complete">Run erasure worker</button>{% endblock %}
+{% block content %}
+<div class="stack-lg" data-region="erasure-admin">
+  <div class="grid grid-4">
+    <div class="card kpi"><div class="kpi-label">Pending / processing</div><div class="kpi-value">{{ stats.pending }} / {{ stats.processing }}</div><div class="kpi-sub">{{ stats.awaiting_third_party }} awaiting processors</div></div>
+    <div class="card kpi"><div class="kpi-label">Failed</div><div class="kpi-value {{ 'text-bad' if stats.failed }}">{{ stats.failed }}</div><div class="kpi-sub">Retried automatically</div></div>
+    <div class="card kpi"><div class="kpi-label">Completed</div><div class="kpi-value">{{ stats.completed }}</div><div class="kpi-sub">{{ stats.cancelled }} cancelled</div></div>
+    <div class="card kpi"><div class="kpi-label">Certificates</div><div class="kpi-value">{{ stats.certificates }}</div></div>
+  </div>
+
+  <section class="card">
+    <div class="card-head"><h2>Erasure requests</h2></div>
+    <div class="table-wrap"><table class="table table-compact small">
+      <thead><tr><th>Request</th><th>Customer</th><th>Status</th><th>Engine</th><th class="right">Tasks done / failed / awaiting</th><th class="right">Attempts</th><th>Certificate</th><th></th></tr></thead>
+      <tbody>{% for r in queue %}
+        <tr><td><a class="mono" href="{{ url_for('admin_erasure.request_page', ref=r.request_ref) }}">{{ r.request_ref }}</a></td><td class="mono">{{ r.customer_code }}</td>
+          <td><span class="badge er-{{ r.status }}">{{ r.status_label }}</span></td><td>{{ r.engine_status_label }}</td>
+          <td class="num">{{ r.done }}/{{ r.tasks }} · {{ r.failed }} · {{ r.awaiting }}</td><td class="num">{{ r.attempts }}</td>
+          <td>{% if r.certificate_id %}<a class="mono" href="{{ url_for('admin_erasure.certificate_pdf', certificate_id=r.certificate_id) }}">{{ r.certificate_id }}</a>{% else %}—{% endif %}</td>
+          <td class="right nowrap">{% if r.status == 'failed' %}<button class="btn btn-sm btn-primary" data-api data-url="/api/admin/erasure/requests/{{ r.request_ref }}/retry" data-success-message="Retry finished">Retry</button>{% elif r.status in ('pending', 'processing') %}<button class="btn btn-sm" data-api data-url="/api/admin/erasure/requests/{{ r.request_ref }}/process" data-success-message="Processed">Process now</button>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="8"><div class="empty small">No erasure requests.</div></td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Failed operations</h2><span class="small muted">Errors never include personal data</span></div>
+    <div class="table-wrap"><table class="table table-compact small">
+      <thead><tr><th>Request</th><th>Location</th><th>Action</th><th class="right">Attempts</th><th>Error</th><th>Last try</th></tr></thead>
+      <tbody>{% for f in failed %}<tr><td class="mono">{{ f.request_ref }}</td><td>{{ f.location_code }}</td><td>{{ f.action }}</td><td class="num">{{ f.attempts }}</td><td class="text-bad">{{ f.last_error }}</td><td class="nowrap">{{ f.started_at|dt }}</td></tr>
+      {% else %}<tr><td colspan="6"><div class="empty small">No failed operations.</div></td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Retention policies</h2>
+      <div class="row"><button class="btn btn-sm" data-api data-url="/api/admin/retention/run" data-body='{"dry_run": true}' data-success="reload" data-success-message="Dry run recorded">Dry run all</button>
+        <button class="btn btn-sm btn-danger" data-api data-url="/api/admin/retention/run" data-body='{"dry_run": false}' data-confirm="Apply all active retention policies now? Eligible data will be deleted or anonymised." data-success="reload" data-success-message="Retention applied">Apply all now</button></div></div>
+    <div class="table-wrap"><table class="table table-compact small">
+      <thead><tr><th>Policy</th><th>Action</th><th>Period (days)</th><th>Counted from</th><th class="right">In scope</th><th class="right">Eligible now</th><th>Next expiry</th><th>Last run</th><th>Active</th></tr></thead>
+      <tbody>{% for p in policies %}
+        <tr><td><div class="strong">{{ p.title }}</div><div class="xsmall muted">{{ p.description }}</div></td><td>{{ p.action }}</td>
+          <td><form class="row" data-api-form data-method="PATCH" action="/api/admin/retention/policies/{{ p.code }}" data-success="reload" data-success-message="Policy updated"><div class="field"><input class="input input-sm num" type="number" min="0" name="retention_days" value="{{ p.retention_days }}" aria-label="Retention days for {{ p.title }}"></div><button class="btn btn-sm" type="submit">Save</button></form></td>
+          <td>{{ p.basis }}</td><td class="num">{{ p.in_scope }}</td><td class="num">{% if p.eligible_now %}<span class="badge badge-warn plain">{{ p.eligible_now }}</span>{% else %}0{% endif %}</td>
+          <td class="nowrap">{{ p.next_expiry|dt('date') if p.next_expiry else '—' }}</td>
+          <td class="xsmall">{% if p.last_run %}{{ p.last_run.ran_at|dt }}<br>{{ 'dry run · ' if p.last_run.dry_run }}{{ p.last_run.affected }}/{{ p.last_run.eligible }} {{ p.last_run.status }}{% else %}never{% endif %}</td>
+          <td><label class="toggle"><input type="checkbox" {{ 'checked' if p.is_active }} data-toggle-url="/api/admin/retention/policies/{{ p.code }}" data-field="is_active" data-success-message="Policy enabled" data-off-message="Policy disabled"><span class="track"></span><span class="sr-only">Active</span></label></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </section>
+
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-head"><h2>Certificates</h2></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <thead><tr><th>Certificate</th><th>Request</th><th>Customer</th><th>Issued</th></tr></thead>
+        <tbody>{% for c in certs %}<tr><td><a class="mono" href="{{ url_for('admin_erasure.certificate_pdf', certificate_id=c.certificate_id) }}">{{ c.certificate_id }}</a></td><td class="mono">{{ c.request_ref }}</td><td class="mono">{{ c.customer_code }}</td><td class="nowrap">{{ c.issued_at|dt }}</td></tr>
+        {% else %}<tr><td colspan="4"><div class="empty small">No certificates yet.</div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Retention runs</h2></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <thead><tr><th>When</th><th>Policy</th><th>Mode</th><th class="right">Eligible</th><th class="right">Affected</th><th>By</th></tr></thead>
+        <tbody>{% for r in runs %}<tr><td class="nowrap">{{ r.ran_at|dt }}</td><td>{{ r.policy_code }}</td><td>{{ 'dry run' if r.dry_run else r.status }}</td><td class="num">{{ r.eligible }}</td><td class="num">{{ r.affected }}</td><td class="xsmall">{{ r.triggered_by.split(':')[0] }}</td></tr>
+        {% else %}<tr><td colspan="6"><div class="empty small">No runs yet. Scheduled checks run hourly.</div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
