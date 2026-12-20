@@ -34,7 +34,7 @@ def cart_summary(customer_id):
     """
     cart = get_or_create_cart(customer_id)
     rows = query_all(
-        """SELECT ci.product_id, ci.quantity, p.name, p.unit, p.price_cents, p.is_available, p.business_id,
+        """SELECT ci.product_id, ci.quantity, p.name, p.unit, p.price_cents, p.is_available, p.business_id, p.image_url,
                   COALESCE(i.quantity, 0) AS stock, COALESCE(i.low_stock_threshold, 5) AS low_stock_threshold,
                   b.business_name, c.name AS category_name, c.slug AS category_slug
            FROM cart_items ci

@@ -30,7 +30,9 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-Dependencies are Flask, Flask-SocketIO, simple-websocket, Werkzeug and pytest. The Socket.IO browser client is vendored in `static/js/vendor/`, so the UI works offline. PDFs are produced by a built-in writer (`modules/pdf.py`) with no extra packages.
+Dependencies are Flask, Flask-SocketIO, simple-websocket, Werkzeug and pytest.
+
+**Product pictures:** the 28 grocery products come with original flat illustrations in `static/images/products/` (SVG, one per SKU, e.g. `gb-apl.svg`). They're bundled with the app, so they need no network and have no licensing restrictions. On start-up, products without a picture get the illustration matching their SKU (`products.image_url`). Products a store adds without a matching file show an initials tile instead. The Socket.IO browser client is vendored in `static/js/vendor/`, so the UI works offline. PDFs are produced by a built-in writer (`modules/pdf.py`) with no extra packages.
 
 ## Configuration
 
@@ -421,7 +423,7 @@ PrivCart/
 
 ```bash
 cd PrivCart
-python -m pytest          # 138 tests
+python -m pytest          # 142 tests
 ```
 
 | Area | Files |

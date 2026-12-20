@@ -197,7 +197,10 @@ def _restock(db, order_id):
 # Reads ---------------------------------------------------------------------------
 
 def order_items(order_id):
-    return rows_to_dicts(query_all("SELECT * FROM order_items WHERE order_id = ? ORDER BY id", (order_id,)))
+    return rows_to_dicts(query_all(
+        """SELECT oi.*, p.image_url, c.slug AS category_slug, c.name AS category_name FROM order_items oi
+           LEFT JOIN products p ON p.id = oi.product_id LEFT JOIN categories c ON c.id = p.category_id
+           WHERE oi.order_id = ? ORDER BY oi.id""", (order_id,)))
 
 
 def order_history(order_id):

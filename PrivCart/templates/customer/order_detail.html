@@ -1,5 +1,5 @@
 {% extends "customer/_layout.html" %}
-{% from "_macros.html" import status, timeline, privacy_note %}
+{% from "_macros.html" import status, timeline, privacy_note, tile %}
 {% block title %}Order {{ order.order_number }}{% endblock %}
 {% block body_attrs %}data-live{% endblock %}
 {% block content %}
@@ -27,7 +27,7 @@
           <thead><tr><th>Product</th><th class="right">Price</th><th class="right">Qty</th><th class="right">Total</th></tr></thead>
           <tbody>
             {% for i in order['items'] %}
-            <tr><td><div class="strong">{{ i.product_name }}</div><div class="xsmall muted">{{ i.unit }}</div></td><td class="num">{{ i.unit_price_cents|money }}</td><td class="num">{{ i.quantity }}</td><td class="num">{{ i.line_total_cents|money }}</td></tr>
+            <tr><td><div class="row">{{ tile(i, 'sm') }}<div><div class="strong">{{ i.product_name }}</div><div class="xsmall muted">{{ i.unit }}</div></div></div></td><td class="num">{{ i.unit_price_cents|money }}</td><td class="num">{{ i.quantity }}</td><td class="num">{{ i.line_total_cents|money }}</td></tr>
             {% endfor %}
           </tbody>
         </table>
