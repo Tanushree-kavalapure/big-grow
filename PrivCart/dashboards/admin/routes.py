@@ -163,7 +163,8 @@ def activity_page():
 
 
 LIVE_MODULES = {"consent-monitoring": "admin_privacy.consent_page", "data-footprint": "admin_privacy.footprint_page",
-                "automated-erasure": "admin_erasure.overview"}
+                "automated-erasure": "admin_erasure.overview", "breach-detection": "admin_security.overview",
+                "blast-radius": "admin_security.overview"}
 
 
 @bp.route("/admin/modules/<slug>")

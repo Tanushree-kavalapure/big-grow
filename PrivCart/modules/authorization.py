@@ -77,6 +77,8 @@ PERMISSIONS = {
         "admin:erasure:read",
         "admin:erasure:manage",
         "admin:retention:manage",
+        "admin:security:read",
+        "admin:security:manage",
         "profile:manage_own",
     },
 }

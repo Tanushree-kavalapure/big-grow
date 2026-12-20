@@ -327,7 +327,8 @@ def _business_order_row(business_id, order_number):
 def get_business_order(business_id, order_number):
     row = _business_order_row(business_id, order_number)
     record_access(row["customer_id"], "business_dashboard", "orders", BUSINESS_CATEGORIES,
-                  purpose_code="order_history", entity_type="order", entity_id=order_number)
+                  purpose_code="order_history", entity_type="order", entity_id=order_number,
+                  fields=["delivery_name", "delivery_city", "delivery_postal", "order_items", "total_cents"])
     o = business_order_view(row)
     o["items"] = order_items(row["id"])
     o["history"] = order_history(row["id"])

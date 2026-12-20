@@ -1,0 +1,86 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Breach Detection{% endblock %}
+{% block heading %}Breach Detection{% endblock %}
+{% block top_actions %}<button class="btn btn-sm" data-api data-url="/api/admin/security/detect" data-success="reload" data-success-message="Detection run complete">Run detection</button>{% endblock %}
+{% block content %}
+<div class="stack-lg" data-region="security">
+  <div class="grid grid-4">
+    <div class="card kpi"><div class="kpi-label">Open alerts</div><div class="kpi-value {{ 'text-bad' if stats.critical }}">{{ stats.open_alerts }}</div><div class="kpi-sub">{{ stats.critical }} high or critical</div></div>
+    <div class="card kpi"><div class="kpi-label">Open incidents</div><div class="kpi-value">{{ stats.open_incidents }}</div><div class="kpi-sub">{{ stats.active_blocks }} active blocks</div></div>
+    <div class="card kpi"><div class="kpi-label">Requests (24h)</div><div class="kpi-value">{{ stats.requests_24h }}</div><div class="kpi-sub">{{ stats.denied_24h }} refused (401/403)</div></div>
+    <div class="card kpi"><div class="kpi-label">Security audit chain</div><div class="kpi-value small-kpi">{% if chain.valid %}<span class="text-ok">Verified</span>{% else %}<span class="text-bad">Broken at #{{ chain.broken_at }}</span>{% endif %}</div><div class="kpi-sub">{{ chain.entries }} entries · SHA-256</div></div>
+  </div>
+
+  <nav class="tabs" aria-label="Event source">
+    {% for key, text in [('real', 'Real events'), ('simulated', 'Simulations'), ('all', 'All')] %}<a href="{{ url_for('admin_security.overview', view=key) }}" class="{{ 'is-active' if view == key }}">{{ text }}{% if key == 'simulated' %}<span class="tab-n">{{ stats.simulated_alerts }}</span>{% endif %}</a>{% endfor %}
+  </nav>
+
+  <section class="card" id="alerts">
+    <div class="card-head"><h2>Alerts</h2><span class="small muted">Grouped by rule and source · evidence linked</span></div>
+    <div class="table-wrap"><table class="table table-compact small">
+      <thead><tr><th>Alert</th><th>Rule</th><th>Severity</th><th>Outcome</th><th>Source</th><th class="right">Events</th><th>Last seen</th><th>Status</th><th>Incident</th></tr></thead>
+      <tbody>{% for a in alerts %}
+        <tr><td><a class="mono" href="{{ url_for('admin_security.alert_page', ref=a.alert_ref) }}">{{ a.alert_ref }}</a>{% if a.is_simulated %} <span class="badge sim-badge plain">SIMULATION</span>{% endif %}</td>
+          <td>{{ a.rule_label }}<div class="xsmall muted">{{ a.summary }}</div></td><td><span class="badge sev-{{ a.severity }}">{{ a.severity }}</span></td>
+          <td><span class="badge fp-{{ a.outcome }}">{{ a.outcome }}</span></td><td class="mono xsmall">{{ a.source_type.replace('_', ' ') }}<br>{{ a.source_ref[:20] }}</td>
+          <td class="num">{{ a.event_count }}</td><td class="nowrap">{{ a.last_seen|dt }}</td><td>{{ a.status.replace('_', ' ') }}</td>
+          <td>{% if a.incident_ref %}<a class="mono" href="{{ url_for('admin_security.incident_page', ref=a.incident_ref) }}">{{ a.incident_ref }}</a>{% else %}—{% endif %}</td></tr>
+      {% else %}<tr><td colspan="9"><div class="empty small">{{ 'No alerts. Detection runs every 30 seconds on real activity.' if view == 'real' else 'No alerts.' }}</div></td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+
+  <section class="card" id="incidents">
+    <div class="card-head"><h2>Incidents &amp; blast radius</h2></div>
+    <div class="table-wrap"><table class="table table-compact small">
+      <thead><tr><th>Incident</th><th>Title</th><th>Severity</th><th>Status</th><th class="right">Alerts</th><th>Opened</th></tr></thead>
+      <tbody>{% for i in incidents %}
+        <tr><td><a class="mono" href="{{ url_for('admin_security.incident_page', ref=i.incident_ref) }}">{{ i.incident_ref }}</a></td><td>{{ i.title }}</td><td><span class="badge sev-{{ i.severity }}">{{ i.severity }}</span></td><td>{{ i.status }}</td><td class="num">{{ i.alerts }}</td><td class="nowrap">{{ i.opened_at|dt }}</td></tr>
+      {% else %}<tr><td colspan="6"><div class="empty small">No incidents.</div></td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-head"><h2>Active blocks</h2></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <thead><tr><th>Target</th><th>Reason</th><th>Expires</th><th></th></tr></thead>
+        <tbody>{% for b in blocks %}<tr><td class="mono xsmall">{{ b.kind }}: {{ b.user_ref or b.target }}{% if b.is_simulated %} <span class="badge sim-badge plain">SIM</span>{% endif %}</td><td class="xsmall">{{ b.reason }}</td><td class="nowrap">{{ b.expires_at|dt if b.expires_at else 'until lifted' }}</td>
+          <td class="right"><button class="btn btn-sm" data-api data-url="/api/admin/security/blocks/{{ b.id }}/lift" data-confirm="Lift this block?" data-success="reload">Lift</button></td></tr>
+        {% else %}<tr><td colspan="4"><div class="empty small">No active blocks.</div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Breach simulation</h2><span class="badge sim-badge plain">Isolated · tagged</span></div>
+      <div class="card-body stack-sm">
+        <p class="xsmall muted">Injects tagged telemetry from a documentation-range IP (203.0.113.0/24) against real customer records and runs the same detectors in an isolated scope. Nothing is read, changed, blocked or counted as a real access.</p>
+        {% for code, text in scenarios.items() %}
+        <div class="row-between small"><span><span class="strong">{{ code.replace('_', ' ') }}</span> · <span class="muted">{{ text }}</span></span>
+          <button class="btn btn-sm" data-api data-url="/api/admin/security/simulations" data-body='{"scenario": "{{ code }}"}' data-success="reload" data-success-message="Simulation complete">Run</button></div>
+        {% endfor %}
+        {% if simulations %}<div class="xsmall muted">Recent: {% for s in simulations[:5] %}<span class="mono">{{ s.simulation_ref }}</span> ({{ s.scenario }}){{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+      </div>
+    </section>
+  </div>
+
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-head"><h2>Detection rules</h2></div>
+      <div class="card-body"><dl class="dl small">
+        <dt>Bulk access</dt><dd>≥ {{ rules.bulk_access_customers }} customers in {{ rules.window_minutes }} min (critical at 2×, auto-block)</dd>
+        <dt>Bulk export</dt><dd>≥ {{ rules.bulk_export_records }} customers in one response</dd>
+        <dt>Excessive requests</dt><dd>≥ {{ rules.rate_limit_per_minute }} per minute → 429 + {{ rules.auto_block_minutes }} min rate limit</dd>
+        <dt>Restricted access</dt><dd>Any refused read of another customer's data (high at {{ rules.restricted_attempts_high }})</dd>
+        <dt>Out of role</dt><dd>≥ {{ rules.out_of_role_requests }} refused requests into other roles' areas</dd>
+        <dt>Repeated suspicious</dt><dd>≥ {{ rules.repeated_failures }} 401/404 responses (incl. failed sign-ins)</dd>
+      </dl></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Security audit trail</h2><span class="small muted">Append-only</span></div>
+      <div class="table-wrap"><table class="table table-compact small">
+        <tbody>{% for e in feed %}<tr><td class="nowrap">{{ e.created_at|dt }}</td><td class="mono">{{ e.event_type }}</td><td class="mono xsmall">{{ e.entity_ref }}</td><td>{% if e.is_simulated %}<span class="badge sim-badge plain">SIM</span>{% endif %}</td><td class="mono xsmall muted">{{ e.hash[:10] }}…</td></tr>
+        {% else %}<tr><td><div class="empty small">No security events yet.</div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+  </div>
+</div>
+{% endblock %}

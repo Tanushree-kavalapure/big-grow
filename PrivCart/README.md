@@ -240,6 +240,49 @@ There are 11 policies (cache expiry, analytics 13 months, inbox 12 months, audit
 
 **Admin → Erasure & Retention** shows requests, failed operations with retry, and process-now. It also lists certificates, retention policies (edit, dry run, apply) and run history.
 
+## Breach detection & blast radius (Phases 9–10)
+
+### Detection (`modules/breach.py`)
+Every API and dashboard request is logged to `security_request_log` (method, path without query string, status, actor, IP, records returned). `data_access_records` now also stores the **exact fields** returned or attempted. List endpoints that return customer data (`/api/business/orders`, `/api/admin/users`) record one access per customer actually returned.
+
+| Rule | Trigger (configurable in `BREACH_RULES`) | Outcome |
+|---|---|---|
+| Bulk access | ≥ 20 customers' personal data read in 10 min (critical at 2×) | exposed |
+| Bulk export | one response returns ≥ 50 customers | exposed |
+| Excessive requests | ≥ 120 requests/min, checked inline: 429 and an automatic 30-min rate limit | blocked |
+| Restricted access | refused reads of another customer's data (high at 3) | blocked |
+| Out of role | ≥ 3 refused requests into another role's area | blocked |
+| Repeated suspicious | ≥ 10 failed requests (401/404), including failed sign-ins | blocked |
+
+**Alerts.** Alerts group repeats by rule and source and link their exact evidence (`alert_evidence`), so exposed data is always kept separate from blocked attempts. High and critical alerts open an incident.
+
+**Containment.**
+- Actions: block account, block IP, revoke sessions, mark contained or resolved, lift block.
+- Blocks are enforced on every request, and revoked sessions end immediately.
+- Critical bulk access/export and excessive requests are auto-contained. **Admins are never auto-blocked**; they get the alert.
+
+**Audit.** Every alert, incident change, containment step and report download goes to `security_audit_log` (SHA-256 chain, append-only triggers) and is mirrored to `audit_logs`.
+
+**Simulation mode** has 5 scenarios: bulk export, credential stuffing, cross-store probe, API flood and privilege escalation.
+- It injects telemetry tagged `is_simulated` from a documentation-range IP (203.0.113.0/24) against real customer records.
+- It runs the same detectors in an isolated scope.
+- It never blocks real accounts, and never counts as real access in the footprint, monitoring or real alert counts.
+
+### Blast radius (`modules/blast_radius.py`)
+Computed only from an incident's evidence:
+- affected customers (exposed) vs customers targeted but protected
+- exposed vs blocked categories and fields
+- storage locations, dashboards and APIs involved
+- **connected (not accessed)** downstream copies from the data lineage
+- **unaffected** systems
+- the timeline and containment status
+
+The interactive graph reuses the lineage component (Source → Entry points → Storage locations → Connected / unaffected). Customers appear only by internal reference.
+
+Customer notification drafts (only for customers whose data was actually exposed) and a regulator incident-report draft (DPDP Act s.8(6) / CERT-In style) download as **PDF, Markdown or JSON**. Simulated incidents are stamped "SIMULATION – DO NOT SEND".
+
+Admin → **Breach Detection** shows alerts (real / simulated / all), incidents, blocks, rules, simulations and the audit chain. Each incident page shows its blast radius, containment actions and reports. Admin role only.
+
 ## Order lifecycle
 
 ```
@@ -320,7 +363,7 @@ cd PrivCart
 python -m pytest
 ```
 
-The suite (108 tests) covers the erasure engine, partial failures and retries, processors, certificates, retention, the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
+The suite (128 tests) covers breach detection, containment, simulation, blast radius, reports, the erasure engine, partial failures and retries, processors, certificates, retention, the dataset import (every record and field compared with the source files), plus consent granting, withdrawal and enforcement, tamper detection, footprint discovery, lineage and filters, plus registration and login for every role, invalid
 credentials, CSRF, role restrictions and ownership checks, catalogue, cart,
 checkout and stock, business order handling and inventory, delivery
 assignment, decline, claim and status flow, data minimisation for businesses
@@ -330,7 +373,5 @@ else.
 
 ## Not yet implemented (later branches)
 
-Breach
-Detection Engine, Breach Blast-Radius Visualizer, and the Unified
-Admin/Security Dashboard. The navigation entries and placeholder pages for
+The Unified Admin/Security Dashboard. The navigation entries and placeholder pages for
 these already exist.

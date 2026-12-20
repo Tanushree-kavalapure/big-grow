@@ -17,8 +17,10 @@
   <a href="{{ url_for('admin_privacy.consent_page') }}" class="{{ 'is-active' if ep == 'admin_privacy.consent_page' }}">{{ icon('check') }}Consent Monitoring</a>
   <a href="{{ url_for('admin_privacy.footprint_page') }}" class="{{ 'is-active' if ep == 'admin_privacy.footprint_page' }}">{{ icon('layers') }}Data Footprint</a>
   <a href="{{ url_for('admin_erasure.overview') }}" class="{{ 'is-active' if ep in ('admin_erasure.overview', 'admin_erasure.request_page') }}">{{ icon('trash') }}Erasure &amp; Retention</a>
-  {% for slug, ico in [ ('breach-detection', 'alert'), ('blast-radius', 'target'), ('security-audit-logs', 'file')] %}
-  <a href="{{ url_for('admin.planned_module', slug=slug) }}" class="{{ 'is-active' if request.view_args and request.view_args.get('slug') == slug }}">{{ icon(ico) }}{{ {'breach-detection': 'Breach Detection', 'blast-radius': 'Blast-Radius Analysis', 'security-audit-logs': 'Security Audit Logs'}[slug] }}<span class="soon">SOON</span></a>
+  <a href="{{ url_for('admin_security.overview') }}" class="{{ 'is-active' if ep in ('admin_security.overview', 'admin_security.alert_page') }}">{{ icon('alert') }}Breach Detection</a>
+  <a href="{{ url_for('admin_security.overview') }}#incidents" class="{{ 'is-active' if ep == 'admin_security.incident_page' }}">{{ icon('target') }}Blast-Radius Analysis</a>
+  {% for slug, ico in [('security-audit-logs', 'file')] %}
+  <a href="{{ url_for('admin.planned_module', slug=slug) }}" class="{{ 'is-active' if request.view_args and request.view_args.get('slug') == slug }}">{{ icon(ico) }}{{ {'security-audit-logs': 'Security Audit Logs'}[slug] }}<span class="soon">SOON</span></a>
   {% endfor %}
 </nav>
 {% endblock %}

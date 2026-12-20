@@ -60,6 +60,7 @@ def login_user(user):
     session["user_id"] = user["id"]
     session["user_public_id"] = user["public_id"]
     session["role"] = user["role"]
+    session["auth_at"] = utc_now()  # sessions older than a security revocation are ended
     db = get_db()
     db.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (utc_now(), user["id"]))
     db.commit()

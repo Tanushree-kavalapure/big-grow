@@ -33,6 +33,11 @@ def _loop(app):
                 run_queue()
             except Exception:
                 app.logger.exception("Erasure worker iteration failed")
+            try:
+                from modules.breach import run_detection
+                run_detection()
+            except Exception:
+                app.logger.exception("Breach detection iteration failed")
             if time.monotonic() - last_retention >= retention_every:
                 last_retention = time.monotonic()
                 try:

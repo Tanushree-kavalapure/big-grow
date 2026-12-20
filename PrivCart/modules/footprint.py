@@ -193,7 +193,7 @@ def _access_stats(uid):
     rows = query_all(
         """SELECT service_code, location_code, data_category, authorized, access_type, COUNT(*) AS n,
                   MAX(created_at) AS last_at
-           FROM data_access_records WHERE subject_user_id = ?
+           FROM data_access_records WHERE subject_user_id = ? AND is_simulated = 0
            GROUP BY service_code, location_code, data_category, authorized, access_type""", (uid,))
     return [dict(r) for r in rows]
 
@@ -461,7 +461,7 @@ def storage_locations(layer=None, kind=None):
     access = {r["service_code"]: dict(r) for r in query_all(
         """SELECT service_code, COUNT(*) AS total, SUM(CASE WHEN authorized = 0 THEN 1 ELSE 0 END) AS denied,
                   COUNT(DISTINCT subject_user_id) AS subjects, MAX(created_at) AS last_at
-           FROM data_access_records GROUP BY service_code""")}
+           FROM data_access_records WHERE is_simulated = 0 GROUP BY service_code""")}
     cats = {}
     for r in query_all("SELECT target_code, data_category FROM data_lineage"):
         cats.setdefault(r["target_code"], set()).add(r["data_category"])
@@ -502,6 +502,7 @@ def platform_summary():
                   SUM(CASE WHEN a.authorized = 0 THEN 1 ELSE 0 END) AS denied,
                   COUNT(DISTINCT a.subject_user_id) AS customers, MAX(a.created_at) AS last_at
            FROM data_access_records a LEFT JOIN data_inventory i ON i.code = a.service_code
+           WHERE a.is_simulated = 0
            GROUP BY a.service_code, a.data_category, a.access_type ORDER BY allowed + denied DESC""")]
     sources = [dict(r) for r in query_all("SELECT * FROM dataset_sources ORDER BY id")]
     return {
